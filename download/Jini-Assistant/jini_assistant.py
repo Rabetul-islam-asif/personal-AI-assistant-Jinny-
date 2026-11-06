@@ -45,11 +45,33 @@ ASSETS = os.path.join(BASE_DIR, "assets")
 TTS_CACHE = os.path.join(BASE_DIR, "tts_cache")
 os.makedirs(TTS_CACHE, exist_ok=True)
 
+def _load_env_fallback():
+    if not os.environ.get("GEMINI_API_KEY"):
+        for env_file in [
+            os.path.join(BASE_DIR, ".env"),
+            os.path.join(os.path.dirname(BASE_DIR), ".env"),
+            os.path.join(os.path.dirname(os.path.dirname(BASE_DIR)), ".env")
+        ]:
+            if os.path.exists(env_file):
+                try:
+                    with open(env_file, "r", encoding="utf-8") as f:
+                        for line in f:
+                            line = line.strip()
+                            if line.startswith("GEMINI_API_KEY="):
+                                os.environ["GEMINI_API_KEY"] = line.split("=", 1)[1].strip().strip('"').strip("'")
+                                break
+                except Exception:
+                    pass
+            if os.environ.get("GEMINI_API_KEY"):
+                break
+
+_load_env_fallback()
+
 # ----------------------------------------------------------------- config
 CONFIG = {
     "voice": "bn-BD-PradeepNeural",   # the character's voice (unchanged from V1)
     "rate": "+4%",
-    "model": "gemini-2.5-flash",
+    "model": "gemini-3.5-flash",
     "window": {"w": 470, "h": 620, "margin": 36},
     "visible_at_boot": False,         # genie stays ghosted until summoned
     "boot_hint": True,                # proof-of-life: summon + hint at boot, then ghost
@@ -146,6 +168,7 @@ except Exception:
 
 try:
     import pyautogui
+    pyautogui.FAILSAFE = False
 except Exception:
     pyautogui = None
 try:
@@ -235,17 +258,29 @@ class VoiceOut:
 class CloudWake:
     """Fallback only: short chunks + strict phrase-initial match (plan item 4)."""
 
-    def __init__(self, rec, mic):
+    def __init__(self, rec, mic, mic_lock=None, session_active=None):
         self.rec, self.mic = rec, mic
+        self.mic_lock = mic_lock
+        self.session_active = session_active
         self.pattern = re.compile(
             r"^\s*(hey|hei|hi|ei|oi|ok|এই|হেই|আরে)?\s*(jini|jinni|genie|জিনি)\b")
 
-    def wait(self):
+    def wait(self, stop_event=None):
         log("wake: cloud fallback active — say 'Hey Jini' clearly")
-        while True:
+        while not (stop_event and stop_event.is_set()):
+            if self.session_active and self.session_active.is_set():
+                time.sleep(0.3)
+                continue
             try:
-                with self.mic as source:
-                    audio = self.rec.listen(source, timeout=2, phrase_time_limit=3)
+                if self.mic_lock:
+                    with self.mic_lock:
+                        if (self.session_active and self.session_active.is_set()) or (stop_event and stop_event.is_set()):
+                            continue
+                        with self.mic as source:
+                            audio = self.rec.listen(source, timeout=2, phrase_time_limit=3)
+                else:
+                    with self.mic as source:
+                        audio = self.rec.listen(source, timeout=2, phrase_time_limit=3)
                 text = self.rec.recognize_google(audio, language="en-IN").lower()
                 if self.pattern.match(text):
                     log(f"wake matched: {text!r}")
@@ -272,13 +307,13 @@ class LocalWake:
             log("wake: local built-in 'hey_jarvis' until a custom hey_jini.onnx "
                 "is dropped into models/")
 
-    def wait(self):
+    def wait(self, stop_event=None):
         import pyaudio
         audio = pyaudio.PyAudio()
         stream = audio.open(format=pyaudio.paInt16, channels=1, rate=16000,
                             input=True, frames_per_buffer=1280)
         try:
-            while True:
+            while not (stop_event and stop_event.is_set()):
                 chunk = stream.read(1280, exception_on_overflow=False)
                 if self.model.predict(chunk).get(self.label, 0) >= CONFIG["wake_threshold"]:
                     self.model.reset()
@@ -290,17 +325,17 @@ class LocalWake:
             audio.terminate()
 
 
-def build_wake(rec, mic):
+def build_wake(rec, mic, mic_lock=None, session_active=None):
     mode = CONFIG["wake_mode"]
     if mode == "cloud":
-        return CloudWake(rec, mic)
+        return CloudWake(rec, mic, mic_lock, session_active)
     if mode == "local":
         return LocalWake()
     try:
         return LocalWake()
     except Exception as e:
         log(f"local wake unavailable ({e.__class__.__name__}: {e}) — cloud fallback")
-        return CloudWake(rec, mic)
+        return CloudWake(rec, mic, mic_lock, session_active)
 
 
 # ================================================================== brain
@@ -315,6 +350,9 @@ SYSTEM_PROMPT = (
     "music, change volume, press keys, run system commands, look at the screen — "
     "use the provided tools instead of describing how. Destructive commands are "
     "confirmed by the harness before execution; do not add your own warnings. "
+    "When asked about Google Classroom, homework, assignments, or deadlines, use the "
+    "classroom tools and report course names, assignment titles, and exact due dates clearly "
+    "in natural Bengali. Point out online class or meeting links clearly. "
     "For anything not about the PC, just answer briefly and kindly."
 )
 
@@ -415,7 +453,11 @@ def tool_look_at_screen(question: str) -> dict:
     if pyautogui is None or genai is None:
         return {"done": False, "why": "screen vision not available"}
     buf = io.BytesIO()
-    pyautogui.screenshot().save(buf, format="PNG")
+    try:
+        im = pyautogui.screenshot()
+        im.save(buf, format="PNG")
+    except Exception as e:
+        return {"done": False, "why": f"screen capture unavailable: {e}"}
     try:
         r = genai_client().models.generate_content(
             model=CONFIG["model"],
@@ -426,13 +468,31 @@ def tool_look_at_screen(question: str) -> dict:
         return {"done": False, "why": str(e)}
 
 
-TOOLS = {
-    "play_youtube_video": tool_play_youtube_video,
-    "control_applications": tool_control_applications,
-    "keyboard_mouse_media": tool_keyboard_mouse_media,
-    "system_power_and_shell": tool_system_power_and_shell,
-    "look_at_screen": tool_look_at_screen,
-}
+try:
+    from tools.classroom_tool import (
+        tool_check_classroom_deadlines,
+        tool_get_classroom_announcements,
+    )
+except Exception:
+    tool_check_classroom_deadlines = None
+    tool_get_classroom_announcements = None
+
+
+TOOL_FUNCTIONS = [
+    tool_play_youtube_video,
+    tool_control_applications,
+    tool_keyboard_mouse_media,
+    tool_system_power_and_shell,
+    tool_look_at_screen,
+]
+if tool_check_classroom_deadlines:
+    TOOL_FUNCTIONS.extend([tool_check_classroom_deadlines, tool_get_classroom_announcements])
+
+TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
+# also map without 'tool_' prefix
+for fn in TOOL_FUNCTIONS:
+    if fn.__name__.startswith("tool_"):
+        TOOLS[fn.__name__[5:]] = fn
 CONFIRMED_ACTIONS = ("shutdown", "restart", "sleep", "lock", "shell")
 
 _client = None
@@ -478,7 +538,7 @@ class Brain:
                 contents=contents,
                 config=gtypes.GenerateContentConfig(
                     system_instruction=SYSTEM_PROMPT,
-                    tools=list(TOOLS.values()),
+                    tools=TOOL_FUNCTIONS,
                     temperature=0.4,
                     automatic_function_calling=disable_afc()))
             cand = resp.candidates[0] if resp.candidates else None
@@ -488,8 +548,7 @@ class Brain:
                 reply = resp.text or ""
                 self._remember(text, reply)
                 return reply
-            contents.append(gtypes.Content(role="model", parts=[
-                gtypes.Part(function_call=c) for c in calls]))
+            contents.append(cand.content)
             for c in calls:
                 result = self._run_tool(c, speak, listen_once)
                 log(f"tool {c.name} -> {str(result)[:110]}")
@@ -500,10 +559,13 @@ class Brain:
 
     def _run_tool(self, call, speak, listen_once):
         fn = TOOLS.get(call.name)
+        clean_name = call.name.removeprefix("tool_")
+        if fn is None:
+            fn = TOOLS.get(clean_name)
         if fn is None:
             return {"done": False, "why": "unknown tool"}
         args = dict(call.args or {})
-        if call.name == "system_power_and_shell":
+        if clean_name == "system_power_and_shell":
             action = str(args.get("action", "")).strip().lower()
             if action in CONFIRMED_ACTIONS:      # phase 3: spoken confirmation gate
                 speak(L["confirm"])
@@ -591,10 +653,12 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
     if rec:
         rec.dynamic_energy_threshold = True
     mic = None
+    mic_lock = threading.Lock()
     try:
         mic = sr.Microphone()
-        with mic as source:
-            rec.adjust_for_ambient_noise(source, duration=0.6)   # once per boot
+        with mic_lock:
+            with mic as source:
+                rec.adjust_for_ambient_noise(source, duration=0.6)   # once per boot
     except Exception as e:
         mic = None
         log(f"microphone unavailable: {e} — hotkey/tray/typed chat still work")
@@ -621,13 +685,17 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
     voice_hit = threading.Event()          # local wake engine -> voice summon
 
     if mic is not None:
-        wake = build_wake(rec, mic)
+        wake = build_wake(rec, mic, mic_lock, session_active)
 
         def wake_listener():
             while not stop_event.is_set():
+                if session_active.is_set():
+                    time.sleep(0.3)
+                    continue
                 try:
-                    wake.wait()
-                    voice_hit.set()
+                    wake.wait(stop_event=stop_event)
+                    if not session_active.is_set() and not stop_event.is_set():
+                        voice_hit.set()
                 except Exception as e:      # engine died: fall back gracefully
                     log(f"wake engine stopped: {e.__class__.__name__}: {e}")
                     time.sleep(2)
@@ -651,9 +719,14 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
         timeout = timeout or CONFIG["command_max_s"]
         overlay.set_state("listening", "")
         try:
-            with mic as source:
-                audio = rec.listen(source, timeout=timeout, phrase_time_limit=timeout)
+            with mic_lock:
+                with mic as source:
+                    audio = rec.listen(source, timeout=timeout, phrase_time_limit=timeout)
         except sr.WaitTimeoutError:
+            overlay.set_state("idle")
+            return None
+        except Exception as e:
+            log(f"listen error: {e}")
             overlay.set_state("idle")
             return None
         overlay.set_state("thinking", L["thinking_hint"])
