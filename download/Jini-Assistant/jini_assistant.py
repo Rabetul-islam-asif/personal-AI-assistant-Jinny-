@@ -366,6 +366,8 @@ SYSTEM_PROMPT = (
     "Your master is a student of Stamford University Bangladesh (Department of CSE, Batch 83B). "
     "When asked about class routine, schedule, or today's classes ('আজকে কী ক্লাস আছে', 'কালকের রুটিন কী', 'কোনো ক্লাস কি বাতিল হয়েছে?'), "
     "use tool_get_today_class_schedule or tool_check_class_changes to cross-reference the base timetable with announcements and report the dynamic schedule in natural Bengali. "
+    "When asked to send a message, alert, or reminder to the user's phone or Telegram ('আমার ফোনে মেসেজ পাঠাও', 'send to my phone', 'notify my phone'), "
+    "use tool_send_telegram_message to transmit the message to the user's mobile device via Telegram. "
     "For anything not about the PC, just answer briefly and kindly."
 )
 
@@ -535,6 +537,15 @@ except Exception:
     tool_get_today_class_schedule = None
     tool_check_class_changes = None
 
+try:
+    from tools.telegram_bridge import (
+        tool_send_telegram_message,
+        tool_get_telegram_status,
+    )
+except Exception:
+    tool_send_telegram_message = None
+    tool_get_telegram_status = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -555,6 +566,8 @@ if tool_get_all_today_updates:
     TOOL_FUNCTIONS.append(tool_get_all_today_updates)
 if tool_get_today_class_schedule:
     TOOL_FUNCTIONS.extend([tool_get_today_class_schedule, tool_check_class_changes])
+if tool_send_telegram_message:
+    TOOL_FUNCTIONS.extend([tool_send_telegram_message, tool_get_telegram_status])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix
