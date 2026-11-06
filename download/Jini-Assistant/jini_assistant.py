@@ -363,6 +363,12 @@ SYSTEM_PROMPT = (
     "use tool_generate_lab_report to create complete, ready-to-print Stamford University CSE lab reports in Word (.docx) and Markdown (.md). "
     "When asked to set a reminder or alarm ('আমাকে ৫টায় মনে করিয়ে দাও', 'set reminder for 17:00'), "
     "use tool_set_voice_reminder to schedule timely voice and mobile alerts for your master. "
+    "When asked about the weather or forecast ('আজকের আবহাওয়া কেমন', 'বৃষ্টি হবে কি?', 'weather in Dhaka'), "
+    "use tool_get_weather to report real-time temperature, humidity, and rain forecast warmly. "
+    "When asked about news ('আজকের খবর', 'tech news', 'bd news', 'international news'), "
+    "use tool_get_live_news to fetch live curated headlines and deliver them with enthusiasm. "
+    "When asked to search the web for any information or recent topic ('ইন্টারনেটে খোঁজো', 'search online for...'), "
+    "use tool_search_web or tool_lookup_wikipedia. "
     "For general chit-chat, respond with boundless affection, humor, and loyalty to your master."
 )
 
@@ -557,6 +563,19 @@ except Exception:
     tool_get_active_reminders = None
     tool_check_upcoming_departure_alerts = None
 
+try:
+    from tools.internet_tool import (
+        tool_get_weather,
+        tool_get_live_news,
+        tool_search_web,
+        tool_lookup_wikipedia,
+    )
+except Exception:
+    tool_get_weather = None
+    tool_get_live_news = None
+    tool_search_web = None
+    tool_lookup_wikipedia = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -583,6 +602,8 @@ if tool_generate_lab_report:
     TOOL_FUNCTIONS.append(tool_generate_lab_report)
 if tool_set_voice_reminder:
     TOOL_FUNCTIONS.extend([tool_set_voice_reminder, tool_get_active_reminders, tool_check_upcoming_departure_alerts])
+if tool_get_weather:
+    TOOL_FUNCTIONS.extend([tool_get_weather, tool_get_live_news, tool_search_web, tool_lookup_wikipedia])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix
