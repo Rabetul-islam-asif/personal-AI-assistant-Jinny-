@@ -231,7 +231,7 @@ class TTSEngine:
 
 
 class VoiceOut:
-    """pygame mixer opened ONCE at boot."""
+    """pygame mixer opened ONCE at boot with interruptible playback."""
 
     def __init__(self):
         self.mixer_ready = False
@@ -242,12 +242,24 @@ class VoiceOut:
             except Exception as e:
                 log(f"mixer init failed: {e}")
 
-    def play_file(self, path):
+    def stop(self):
+        """Instantly stops audio playback for barge-in."""
+        if self.mixer_ready:
+            try:
+                pygame.mixer.music.stop()
+            except Exception:
+                pass
+
+    def play_file(self, path, interrupt_event=None):
+        """Plays audio file while checking interrupt flag every 20ms."""
         try:
             pygame.mixer.music.load(path)
             pygame.mixer.music.play()
             while pygame.mixer.music.get_busy():
-                time.sleep(0.05)
+                if interrupt_event is not None and interrupt_event.is_set():
+                    self.stop()
+                    return False  # Interrupted!
+                time.sleep(0.02)
             return True
         except Exception as e:
             log(f"playback failed: {e}")
@@ -576,6 +588,19 @@ except Exception:
     tool_search_web = None
     tool_lookup_wikipedia = None
 
+try:
+    from tools.turn_controller import (
+        TurnController,
+        TurnState,
+        BargeInListener,
+        split_sentences,
+    )
+except Exception:
+    TurnController = None
+    TurnState = None
+    BargeInListener = None
+    split_sentences = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -750,15 +775,57 @@ class Overlay:
             log(f"overlay set_state failed: {e.__class__.__name__}")
 
 
-def speak_line(text, overlay, voice_out, engine, end_state="idle"):
-    """Cache-first synthesis -> talking -> playback -> idle. Offline: subtitle only."""
-    overlay.set_state("talking", text)
-    path = engine.synth(text)
-    if path and voice_out.mixer_ready:
-        voice_out.play_file(path)
-    else:
-        time.sleep(min(6, 0.5 + len(text) * 0.05))    # subtitle-only fallback
+def speak_line(text, overlay, voice_out, engine, end_state="idle", turn_controller=None):
+    """Sentence-chunked synthesis -> talking -> interruptible playback -> idle/listening."""
+    if not text:
+        overlay.set_state(end_state, "")
+        return True
+
+    if turn_controller is not None:
+        turn_controller.start_talking()
+
+    sentences = split_sentences(text) if split_sentences else [text]
+    interrupted = False
+
+    for sentence in sentences:
+        if turn_controller is not None and turn_controller.is_interrupted():
+            interrupted = True
+            break
+
+        overlay.set_state("talking", sentence)
+        path = engine.synth(sentence)
+
+        if turn_controller is not None and turn_controller.is_interrupted():
+            interrupted = True
+            break
+
+        if path and voice_out.mixer_ready:
+            flag = turn_controller.interrupt_event if turn_controller else None
+            ok = voice_out.play_file(path, interrupt_event=flag)
+            if not ok:
+                interrupted = True
+                break
+        else:
+            # Fallback subtitle pause loop with interrupt checking
+            dur = min(4, 0.4 + len(sentence) * 0.04)
+            steps = max(1, int(dur / 0.05))
+            for _ in range(steps):
+                if turn_controller and turn_controller.is_interrupted():
+                    interrupted = True
+                    break
+                time.sleep(0.05)
+            if interrupted:
+                break
+
+    if interrupted:
+        voice_out.stop()
+        overlay.set_state("listening", "শুনছি আকা...")
+        return False
+
+    if turn_controller is not None:
+        turn_controller.stop_talking(TurnState.IDLE if TurnState else "idle")
     overlay.set_state(end_state, "")
+    return True
 
 
 # ================================================================== worker loop
@@ -767,6 +834,12 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
     rec = sr.Recognizer() if sr is not None else None
     if rec:
         rec.dynamic_energy_threshold = True
+        rec.pause_threshold = 0.45  # Adaptive endpointing: natural 450ms human conversational pause
+
+    tc = TurnController() if TurnController else None
+    barge_in_mon = BargeInListener(tc) if (BargeInListener and tc) else None
+    if barge_in_mon:
+        barge_in_mon.start()
     mic = None
     mic_lock = threading.Lock()
     try:
@@ -817,7 +890,7 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
         threading.Thread(target=wake_listener, daemon=True).start()
 
     def speak(text, end_state="idle"):
-        speak_line(text, overlay, voice_out, engine, end_state)
+        return speak_line(text, overlay, voice_out, engine, end_state, turn_controller=tc)
 
     def listen_once(timeout=None):
         if console_mode:
