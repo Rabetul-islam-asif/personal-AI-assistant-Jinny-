@@ -19,6 +19,19 @@ try:
 except Exception:
     parse_offline_intent = lambda t: None
 
+try:
+    from tools.self_healing_engine import (
+        SelfHealingEngine,
+        tool_run_system_self_diagnostic,
+        tool_heal_model_registry,
+    )
+    self_healing_engine = SelfHealingEngine()
+except Exception:
+    SelfHealingEngine = None
+    tool_run_system_self_diagnostic = None
+    tool_heal_model_registry = None
+    self_healing_engine = None
+
 def _load_env():
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for env_file in [
@@ -175,7 +188,12 @@ class ModelManager:
             res_json = resp.json()
             return res_json["choices"][0]["message"]["content"].strip()
         else:
-            raise RuntimeError(f"Groq API Error {resp.status_code}: {resp.text}")
+            err_msg = f"Groq API Error {resp.status_code}: {resp.text}"
+            if self_healing_engine and any(x in err_msg.lower() for x in ("model_not_found", "404", "does not exist")):
+                healed = self_healing_engine.heal_on_error("groq", err_msg, task="chat")
+                if healed and healed != model:
+                    return self.query_groq(messages, model=healed, system=system)
+            raise RuntimeError(err_msg)
 
     def query_openrouter(
         self,
@@ -213,7 +231,12 @@ class ModelManager:
             content = msg.get("content") or msg.get("reasoning") or ""
             return content.strip()
         else:
-            raise RuntimeError(f"OpenRouter API Error {resp.status_code}: {resp.text}")
+            err_msg = f"OpenRouter API Error {resp.status_code}: {resp.text}"
+            if self_healing_engine and any(x in err_msg.lower() for x in ("model_not_found", "404", "does not exist", "no provider serves")):
+                healed = self_healing_engine.heal_on_error("openrouter", err_msg, task="academic")
+                if healed and healed != model:
+                    return self.query_openrouter(messages, model=healed, system=system)
+            raise RuntimeError(err_msg)
 
     def query_xai(
         self,
@@ -289,11 +312,14 @@ class ModelManager:
 
         for prov in providers:
             if prov == "groq" and self.is_groq_available():
-                candidate_groq_models = (
-                    ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
-                    if assigned_task == TaskType.ACADEMIC
-                    else ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+                active_role = "academic" if assigned_task == TaskType.ACADEMIC else "chat"
+                primary_gm = (
+                    self_healing_engine.get_active_model("groq", active_role)
+                    if self_healing_engine
+                    else ("openai/gpt-oss-120b" if assigned_task == TaskType.ACADEMIC else "openai/gpt-oss-20b")
                 )
+                extra_groq = self_healing_engine.get_fallback_candidates("groq") if self_healing_engine else []
+                candidate_groq_models = list(dict.fromkeys([primary_gm, *extra_groq, "openai/gpt-oss-20b"]))
                 for gm in candidate_groq_models:
                     try:
                         text = self.query_groq(messages, model=gm, system=system_instruction)
@@ -320,11 +346,14 @@ class ModelManager:
                     errors.append(f"xai grok failed: {e}")
 
             elif prov == "openrouter" and self.is_openrouter_available():
-                candidate_models = (
-                    ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "openrouter/free"]
-                    if assigned_task == TaskType.ACADEMIC
-                    else ["openrouter/free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"]
+                active_role = "academic" if assigned_task == TaskType.ACADEMIC else "general"
+                primary_m = (
+                    self_healing_engine.get_active_model("openrouter", active_role)
+                    if self_healing_engine
+                    else ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" if assigned_task == TaskType.ACADEMIC else "openrouter/free")
                 )
+                extra_candidates = self_healing_engine.get_fallback_candidates("openrouter") if self_healing_engine else ["openrouter/free"]
+                candidate_models = list(dict.fromkeys([primary_m, "openrouter/free", *extra_candidates]))
                 for m in candidate_models:
                     try:
                         text = self.query_openrouter(messages, model=m, system=system_instruction)
