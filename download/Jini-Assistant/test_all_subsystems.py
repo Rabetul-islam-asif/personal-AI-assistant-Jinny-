@@ -222,6 +222,17 @@ def test_linkedin_integration():
     except Exception as e:
         return False, f"LinkedIn tool error: {e}"
 
+# 12. Class Messenger Group Monitor
+def test_messenger_integration():
+    try:
+        from tools.messenger_tool import tool_get_class_messenger_updates, _messenger_manager
+        res = tool_get_class_messenger_updates()
+        if not _messenger_manager.is_configured():
+            return True, "Messenger tool installed & responsive (unconfigured mode: prompts user to run setup_messenger.py)"
+        return True, f"Messenger tool active. Important updates found: {res.get('count', 0)}"
+    except Exception as e:
+        return False, f"Messenger tool error: {e}"
+
 def main():
     print("=" * 64)
     print("PROJECT JINI - FULL SUBSYSTEM TEST SUITE")
@@ -237,6 +248,7 @@ def main():
     check("9. Google Classroom Tool Integration", test_classroom_integration)
     check("10. Email Manager Tool Integration", test_email_integration)
     check("11. LinkedIn Tool Integration", test_linkedin_integration)
+    check("12. Class Messenger Group Monitor", test_messenger_integration)
     print("\n" + "=" * 64)
     print("TEST SUMMARY:")
     all_ok = True
