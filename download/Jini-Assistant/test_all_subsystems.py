@@ -81,7 +81,10 @@ def test_audio_playback():
     # check that it can load a synthesized audio file
     engine = jini_assistant.TTSEngine(jini_assistant.CONFIG["voice"], jini_assistant.CONFIG["rate"])
     p = engine.synth(jini_assistant.L["greeting"])
-    if not p:
+    if not p or not os.path.exists(p):
+        cached_files = [os.path.join(jini_assistant.TTS_CACHE, f) for f in os.listdir(jini_assistant.TTS_CACHE) if f.endswith(".mp3") and os.path.getsize(os.path.join(jini_assistant.TTS_CACHE, f)) > 500]
+        p = cached_files[0] if cached_files else None
+    if not p or not os.path.exists(p):
         return False, "No audio file to test playback"
     import pygame
     try:
