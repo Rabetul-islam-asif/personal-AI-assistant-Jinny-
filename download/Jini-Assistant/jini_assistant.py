@@ -361,6 +361,11 @@ SYSTEM_PROMPT = (
     "Publishing to LinkedIn is confirmed by the harness before execution; always ensure the user is happy with the text first. "
     "When asked about class updates, group chats, or Messenger notices, use the Messenger tools. "
     "Filter out casual chatter and clearly report only important academic notices — schedule changes, exams, deadlines, and meeting links — in warm Bengali. "
+    "When asked for all updates of today, a daily briefing, or morning summary ('আজকের সব আপডেট', 'today's updates', 'daily briefing', 'send me all updates'), "
+    "use tool_get_all_today_updates to analyze Classroom, Email, Messenger, and PC status simultaneously, then deliver a concise executive summary in warm Bengali. "
+    "Your master is a student of Stamford University Bangladesh (Department of CSE, Batch 83B). "
+    "When asked about class routine, schedule, or today's classes ('আজকে কী ক্লাস আছে', 'কালকের রুটিন কী', 'কোনো ক্লাস কি বাতিল হয়েছে?'), "
+    "use tool_get_today_class_schedule or tool_check_class_changes to cross-reference the base timetable with announcements and report the dynamic schedule in natural Bengali. "
     "For anything not about the PC, just answer briefly and kindly."
 )
 
@@ -516,6 +521,20 @@ except Exception:
     tool_get_class_messenger_updates = None
     tool_summarize_messenger_announcements = None
 
+try:
+    from tools.briefing_tool import tool_get_all_today_updates
+except Exception:
+    tool_get_all_today_updates = None
+
+try:
+    from tools.routine_tool import (
+        tool_get_today_class_schedule,
+        tool_check_class_changes,
+    )
+except Exception:
+    tool_get_today_class_schedule = None
+    tool_check_class_changes = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -532,6 +551,10 @@ if tool_draft_linkedin_post:
     TOOL_FUNCTIONS.extend([tool_draft_linkedin_post, tool_publish_linkedin_post, tool_get_linkedin_status])
 if tool_get_class_messenger_updates:
     TOOL_FUNCTIONS.extend([tool_get_class_messenger_updates, tool_summarize_messenger_announcements])
+if tool_get_all_today_updates:
+    TOOL_FUNCTIONS.append(tool_get_all_today_updates)
+if tool_get_today_class_schedule:
+    TOOL_FUNCTIONS.extend([tool_get_today_class_schedule, tool_check_class_changes])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix
