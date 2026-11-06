@@ -1,2 +1,12 @@
 skills/
 node_modules/
+.env
+.venv/
+download/Jini-Assistant/.venv/
+download/Jini-Assistant/.env
+download/Jini-Assistant/credentials_classroom.json
+download/Jini-Assistant/token_classroom.json
+credentials_classroom.json
+token_classroom.json
+__pycache__/
+*.pyc

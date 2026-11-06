@@ -32,6 +32,12 @@ Pillow==11.3.0
 pywhatkit==5.4          # nicer YouTube opening; else plain browser search
 AppOpener==1.7          # smarter app opening/closing; else start/taskkill
 
+# ---- Google Classroom integration -----------------------------------------
+google-api-python-client==2.154.0
+google-auth-httplib2==0.2.0
+google-auth-oauthlib==1.2.1
+pytest>=8.0.0
+
 # ---- boot-start shortcut only (tools/install_startup.py) --------------------
 # pywin32==306           # pip install pywin32   then run install_startup.py
 

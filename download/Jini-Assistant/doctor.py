@@ -41,6 +41,8 @@ PACKAGES = [
     ("PIL",                 "Pillow==11.3.0",          "tray icon image",  "Pillow"),
     ("pywhatkit",           "pywhatkit==5.4",           "youtube opener (optional)", None),
     ("AppOpener",           "AppOpener==1.7",          "app opener (optional)",      None),
+    ("googleapiclient",     "google-api-python-client==2.154.0", "google classroom api", "google-api-python-client"),
+    ("google_auth_oauthlib","google-auth-oauthlib==1.2.1",       "classroom oauth",      "google-auth-oauthlib"),
 ]
 
 CLIPS = ["summon.webm", "idle.webm", "listening.webm",
@@ -127,12 +129,19 @@ def check_webview2():
         print("      [n/a]   not Windows, skipped")
         return True
     import winreg
-    guid = "{F3017226-FE2A-4295-8BDF-00C3A39607C6}"
-    keys = [
-        (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{guid}"),
-        (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{guid}"),
-        (winreg.HKEY_CURRENT_USER, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{guid}"),
+    guids = [
+        "{F3017226-FE2A-4295-8BDF-00C3A39607C6}",
+        "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        "{2CD8A007-E189-409D-A2C8-9AF4EF3C72AA}",
+        "{65C35B14-6C1D-4122-AC46-7148CC9D6497}",
     ]
+    keys = []
+    for guid in guids:
+        keys.extend([
+            (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{guid}"),
+            (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{guid}"),
+            (winreg.HKEY_CURRENT_USER, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{guid}"),
+        ])
     for root, path in keys:
         try:
             with winreg.OpenKey(root, path) as k:
@@ -141,11 +150,38 @@ def check_webview2():
                 return True
         except OSError:
             continue
+    import glob
+    if glob.glob(r"C:\Program Files*\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"):
+        print("      [OK]   WebView2 runtime executable found")
+        return True
     print("      [FAIL] WebView2 runtime NOT found — the window cannot open.")
     print("             Fix (PowerShell):")
     print("               winget install Microsoft.EdgeWebView2Runtime")
     print("             or download it from https://developer.microsoft.com/microsoft-edge/webview2/")
     return False
+
+
+def _load_env_fallback():
+    if not os.environ.get("GEMINI_API_KEY"):
+        for env_file in [
+            os.path.join(BASE, ".env"),
+            os.path.join(os.path.dirname(BASE), ".env"),
+            os.path.join(os.path.dirname(os.path.dirname(BASE)), ".env")
+        ]:
+            if os.path.exists(env_file):
+                try:
+                    with open(env_file, "r", encoding="utf-8") as f:
+                        for line in f:
+                            line = line.strip()
+                            if line.startswith("GEMINI_API_KEY="):
+                                os.environ["GEMINI_API_KEY"] = line.split("=", 1)[1].strip().strip('"').strip("'")
+                                break
+                except Exception:
+                    pass
+            if os.environ.get("GEMINI_API_KEY"):
+                break
+
+_load_env_fallback()
 
 
 def check_key():
