@@ -22,7 +22,7 @@ def verify_groq_key(key: str) -> bool:
         "Content-Type": "application/json",
     }
     data = {
-        "model": "llama-3.1-8b-instant",
+        "model": "openai/gpt-oss-20b",
         "messages": [{"role": "user", "content": "ping"}],
         "max_tokens": 5,
     }

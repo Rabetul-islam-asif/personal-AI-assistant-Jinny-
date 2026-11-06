@@ -120,7 +120,7 @@ class ModelManager:
             "groq": {
                 "configured": self.is_groq_available(),
                 "role": "Ultra-Fast Reflex Chat & Smalltalk (500+ tok/s)",
-                "models": ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
+                "models": ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
                 "free_tier": "1,000 req/day",
             },
             "openrouter": {
@@ -146,7 +146,7 @@ class ModelManager:
     def query_groq(
         self,
         messages: List[Dict[str, str]],
-        model: str = "llama-3.1-8b-instant",
+        model: str = "openai/gpt-oss-20b",
         system: Optional[str] = None,
     ) -> str:
         """Queries Groq Cloud API with ultra-low latency."""
@@ -289,16 +289,23 @@ class ModelManager:
 
         for prov in providers:
             if prov == "groq" and self.is_groq_available():
-                try:
-                    text = self.query_groq(messages, model="llama-3.1-8b-instant", system=system_instruction)
-                    return {
-                        "text": text,
-                        "provider": "groq",
-                        "model": "llama-3.1-8b-instant",
-                        "status": "success",
-                    }
-                except Exception as e:
-                    errors.append(f"groq failed: {e}")
+                candidate_groq_models = (
+                    ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+                    if assigned_task == TaskType.ACADEMIC
+                    else ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+                )
+                for gm in candidate_groq_models:
+                    try:
+                        text = self.query_groq(messages, model=gm, system=system_instruction)
+                        if text:
+                            return {
+                                "text": text,
+                                "provider": "groq",
+                                "model": gm,
+                                "status": "success",
+                            }
+                    except Exception as e:
+                        errors.append(f"groq ({gm}) failed: {e}")
 
             elif prov == "xai" and self.is_xai_available():
                 try:
