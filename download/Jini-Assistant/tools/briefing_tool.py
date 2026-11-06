@@ -1,6 +1,7 @@
 """Daily Briefing & Multi-Channel Update Aggregator for Project Jini.
 Simultaneously queries and synthesizes updates across Google Classroom,
-Unread Emails, Class Messenger Group Notices, LinkedIn, and System Status.
+Unread Emails, Class Messenger Group Notices, LinkedIn, System Status,
+and Live Internet Sensory Data (Dhaka Weather & Top Headlines).
 """
 from __future__ import annotations
 
@@ -36,6 +37,12 @@ try:
     from tools.routine_tool import tool_get_today_class_schedule
 except Exception:
     tool_get_today_class_schedule = lambda day="today": {"done": False}
+
+try:
+    from tools.internet_tool import get_weather, get_live_news
+except Exception:
+    get_weather = lambda city="Dhaka": {"status": "error"}
+    get_live_news = lambda category="all", count=2: {"status": "error"}
 
 
 class BriefingManager:
@@ -121,7 +128,28 @@ class BriefingManager:
         except Exception as e:
             messenger_data = {"error": str(e)}
 
-        # 4. LinkedIn Status
+        # 4. Live Weather (Dhaka)
+        weather_data = {}
+        try:
+            w_res = get_weather("Dhaka")
+            weather_data = w_res
+            if w_res.get("status") == "success":
+                highlights.append(f"Weather: {w_res.get('summary_bn')}")
+        except Exception as e:
+            weather_data = {"error": str(e)}
+
+        # 5. Live Headlines (Top News)
+        news_data = {}
+        try:
+            n_res = get_live_news("all", count=2)
+            news_data = n_res
+            articles = n_res.get("articles", [])
+            if articles:
+                highlights.append(f"Top Headline: {articles[0].get('title', '')}")
+        except Exception as e:
+            news_data = {"error": str(e)}
+
+        # 6. LinkedIn Status
         linkedin_data = {}
         try:
             li_res = tool_get_linkedin_status()
@@ -135,7 +163,7 @@ class BriefingManager:
         except Exception as e:
             linkedin_data = {"error": str(e)}
 
-        # 5. System Health
+        # 7. System Health
         system_data = {}
         try:
             import psutil
@@ -158,11 +186,13 @@ class BriefingManager:
             "classroom": classroom_data,
             "email": email_data,
             "messenger": messenger_data,
+            "weather": weather_data,
+            "news": news_data,
             "linkedin": linkedin_data,
             "system": system_data,
             "briefing_hint": (
                 "Summarize these updates in warm, respectful Bengali addressing the user as 'আকা'. "
-                "Highlight urgent items first (schedule changes, deadlines), then email and system status."
+                "Highlight urgent items first (schedule changes, deadlines), then weather, email, and top news."
             ),
         }
 
@@ -171,5 +201,5 @@ _briefing_manager = BriefingManager()
 
 
 def tool_get_all_today_updates(include_sources: str = "all") -> dict:
-    """Analyze and aggregate all today's updates across Google Classroom, Email, Class Messenger, LinkedIn, and PC status."""
+    """Analyze and aggregate all today's updates across Google Classroom, Email, Class Messenger, Routine, Weather, News, and PC status."""
     return _briefing_manager.collect_all_updates(include_sources=include_sources)
