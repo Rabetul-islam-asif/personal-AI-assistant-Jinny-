@@ -1,0 +1,775 @@
+     1→     1→#!/usr/bin/env python3
+     2→     2→"""
+     3→     3→Project Jini — the brain, V2 (implements the Optimized Build Plan).
+     4→     4→
+     5→     5→Phase 2 — the smoothness sprint:
+     6→     6→  * local wake word (openWakeWord, "hey_jarvis" builtin or a custom hey_jini.onnx)
+     7→     7→    with a strict cloud fallback; recognition handles only the command itself
+     8→     8→  * Bengali / Banglish / English recognition via Gemini audio input,
+     9→     9→    with bn-BD and en-IN Google fallbacks
+    10→    10→  * rolling conversation memory (last 10 turns) so follow-ups work
+    11→    11→  * speech: greeting pre-generated at boot, stock lines cached, one persistent
+    12→    12→    asyncio event loop, mixer opened once (no per-utterance init/quit)
+    13→    13→  * millisecond instrumentation for every stage, printed against the budget
+    14→    14→
+    15→    15→Phase 3 — robustness and safety:
+    16→    16→  * destructive commands (shutdown / restart / sleep / lock / raw shell) require
+    17→    17→    a spoken "yes" confirmation; anything else cancels
+    18→    18→  * window anchored bottom-right from the detected screen size; drag handle
+    19→    19→  * global hotkey Ctrl+Alt+J and a tray icon with Quit
+    20→    20→  * offline: wake word still works, replies fall back to subtitles or cached
+    21→    21→    speech, the model error path speaks a polite apology
+    22→    22→
+    23→    23→Phase 4 (partial):
+    24→    24→  * look_at_screen tool (screenshot -> Gemini vision)
+    25→    25→  * tools/install_startup.py adds the boot-start shortcut (pythonw)
+    26→    26→
+    27→    27→API key lives ONLY in the environment:  GEMINI_API_KEY
+    28→    28→  PowerShell:  setx GEMINI_API_KEY "your key"
+    29→    29→"""
+    30→    30→
+    31→    31→import asyncio
+    32→    32→import hashlib
+    33→    33→import io
+    34→    34→import json
+    35→    35→import os
+    36→    36→import re
+    37→    37→import threading
+    38→    38→import time
+    39→    39→from collections import deque
+    40→    40→
+    41→    41→BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    42→    42→ASSETS = os.path.join(BASE_DIR, "assets")
+    43→    43→TTS_CACHE = os.path.join(BASE_DIR, "tts_cache")
+    44→    44→os.makedirs(TTS_CACHE, exist_ok=True)
+    45→    45→
+    46→    46→# ----------------------------------------------------------------- config
+    47→    47→CONFIG = {
+    48→    48→    "voice": "bn-BD-PradeepNeural",   # the character's voice (unchanged from V1)
+    49→    49→    "rate": "+4%",
+    50→    50→    "model": "gemini-2.5-flash",
+    51→    51→    "window": {"w": 470, "h": 620, "margin": 36},
+    52→    52→    "visible_at_boot": False,         # genie stays ghosted until summoned
+    53→    53→    "hotkey": "ctrl+alt+j",
+    54→    54→    "wake_mode": "auto",              # auto | local | cloud
+    55→    55→    "custom_wake_model": os.path.join(BASE_DIR, "models", "hey_jini.onnx"),
+    56→    56→    "wake_threshold": 0.5,
+    57→    57→    "command_max_s": 9,
+    58→    58→    "history_turns": 10,
+    59→    59→}
+    60→    60→
+    61→    61→# ------------------------------------------------------- the character's lines
+    62→    62→L = {
+    63→    63→    "greeting": "আমার আকা, আমি হাজির! কী করব, বলুন।",
+    64→    64→    "farewell": "আচ্ছা আকা, যাচ্ছি। যখন দরকার, ডাকলেই হাজির!",
+    65→    65→    "confirm": "আসলেই করব, আকা? হ্যাঁ বললেই করে দেব।",
+    66→    66→    "cancelled": "ঠিক আছে আকা, বাতিল করে দিলাম।",
+    67→    67→    "not_understood": "মাফ করবেন আকা, বুঝতে পারলাম না। আবার বলুন।",
+    68→    68→    "sorry": "দুঃখিত আকা, এখন উত্তর দিতে পারছি না। একটু পরে আবার ডাকুন।",
+    69→    69→    "offline": "দুঃখিত আকা, ইন্টারনেট কানেকশন পাচ্ছি না।",
+    70→    70→    "thinking_hint": "একটু ভাবছি, আকা...",
+    71→    71→}
+    72→    72→PREWARM = list(L.values())
+    73→    73→
+    74→    74→YES_WORDS = {"হ্যাঁ", "হা", "হ্যা", "ha", "haa", "haan", "han", "yes", "yeah",
+    75→    75→             "yep", "ok", "okay", "ঠিক", "ঠিক আছে", "acha", "achcha"}
+    76→    76→EXIT_PHRASES = ["bye", "goodbye", "tata", "ekhon jao", "jini jao", "jao jini",
+    77→    77→                "accha jao", "যাও", "এখন যাও", "বিদায়"]
+    78→    78→
+    79→    79→
+    80→    80→def log(msg):
+    81→    81→    print(f"[jini] {msg}", flush=True)
+    82→    82→
+    83→    83→
+    84→    84→# ----------------------------------------------------------------- perf (4.3.7)
+    85→    85→class Perf:
+    86→    86→    """Millisecond instrumentation per stage, one line per turn."""
+    87→    87→
+    88→    88→    def __init__(self):
+    89→    89→        self.t0 = time.perf_counter()
+    90→    90→        self.marks = [self.t0]
+    91→    91→        self.names = []
+    92→    92→
+    93→    93→    def lap(self, name):
+    94→    94→        now = time.perf_counter()
+    95→    95→        if name in self.names:                      # repeated stage: accumulate
+    96→    96→            i = self.names.index(name)
+    97→    97→            self.marks[i + 1] = now
+    98→    98→        else:
+    99→    99→            self.names.append(name)
+   100→   100→            self.marks.append(now)
+   101→   101→
+   102→   102→    def stop(self):
+   103→   103→        now = time.perf_counter()
+   104→   104→        parts = []
+   105→   105→        for i, name in enumerate(self.names):
+   106→   106→            parts.append(f"{name}={1000 * (self.marks[i + 1] - self.marks[i]):.0f}ms")
+   107→   107→        log(f"perf | {' '.join(parts)} | total={1000 * (now - self.t0):.0f}ms"
+   108→   108→            "  (budgets: switch<=100 stt<=1500 tts<=1200 round<=4000)")
+   109→   109→
+   110→   110→
+   111→   111→# ----------------------------------------------------------------- imports
+   112→   112→try:
+   113→   113→    import webview
+   114→   114→except Exception:
+   115→   115→    webview = None
+   116→   116→    log("pywebview missing — voice loop runs without the overlay window")
+   117→   117→
+   118→   118→try:
+   119→   119→    import pygame
+   120→   120→except Exception:
+   121→   121→    pygame = None
+   122→   122→    log("pygame missing — subtitles only")
+   123→   123→
+   124→   124→try:
+   125→   125→    import edge_tts
+   126→   126→except Exception:
+   127→   127→    edge_tts = None
+   128→   128→    log("edge-tts missing — subtitles only")
+   129→   129→
+   130→   130→try:
+   131→   131→    from google import genai
+   132→   132→    from google.genai import types as gtypes
+   133→   133→except Exception:
+   134→   134→    genai = None
+   135→   135→    gtypes = None
+   136→   136→    log("google-genai missing — brain disabled")
+   137→   137→
+   138→   138→try:
+   139→   139→    import speech_recognition as sr   # required for voice; hotkey/tray work without it
+   140→   140→except Exception:
+   141→   141→    sr = None
+   142→   142→    log("SpeechRecognition missing — voice input disabled; hotkey/tray still work")
+   143→   143→
+   144→   144→try:
+   145→   145→    import pyautogui
+   146→   146→except Exception:
+   147→   147→    pyautogui = None
+   148→   148→try:
+   149→   149→    import psutil
+   150→   150→except Exception:
+   151→   151→    psutil = None
+   152→   152→
+   153→   153→
+   154→   154→# ================================================================== TTS engine
+   155→   155→class TTSEngine:
+   156→   156→    """edge-tts on one persistent asyncio loop + disk cache (gap 8 + minor 1)."""
+   157→   157→
+   158→   158→    def __init__(self, voice, rate):
+   159→   159→        self.voice, self.rate = voice, rate
+   160→   160→        self.ok = edge_tts is not None
+   161→   161→        self._loop = asyncio.new_event_loop()
+   162→   162→        threading.Thread(target=self._loop.run_forever, daemon=True).start()
+   163→   163→        if self.ok:
+   164→   164→            threading.Thread(target=self.prewarm, daemon=True).start()
+   165→   165→
+   166→   166→    def _path(self, text):
+   167→   167→        h = hashlib.sha1(f"{self.voice}|{self.rate}|{text}".encode()).hexdigest()[:16]
+   168→   168→        return os.path.join(TTS_CACHE, f"{h}.mp3")
+   169→   169→
+   170→   170→    def _synthesize(self, text, path):
+   171→   171→        async def run():
+   172→   172→            communicate = edge_tts.Communicate(text, self.voice, rate=self.rate)
+   173→   173→            with open(path, "wb") as f:
+   174→   174→                async for chunk in communicate.stream():
+   175→   175→                    if chunk["type"] == "audio":
+   176→   176→                        f.write(chunk["data"])
+   177→   177→        asyncio.run_coroutine_threadsafe(run(), self._loop).result(timeout=25)
+   178→   178→
+   179→   179→    def synth(self, text):
+   180→   180→        """Cached-or-fresh mp3 path, or None when unreachable (offline)."""
+   181→   181→        if not self.ok:
+   182→   182→            return None
+   183→   183→        path = self._path(text)
+   184→   184→        if os.path.exists(path) and os.path.getsize(path) > 400:
+   185→   185→            return path
+   186→   186→        try:
+   187→   187→            self._synthesize(text, path)
+   188→   188→            return path
+   189→   189→        except Exception as e:
+   190→   190→            log(f"tts failed: {e.__class__.__name__}: {e}")
+   191→   191→            try:
+   192→   192→                os.remove(path)
+   193→   193→            except OSError:
+   194→   194→                pass
+   195→   195→            return None
+   196→   196→
+   197→   197→    def prewarm(self):
+   198→   198→        done = 0
+   199→   199→        for text in PREWARM:
+   200→   200→            if self.synth(text) is None:
+   201→   201→                log("tts prewarm stopped: engine unreachable")
+   202→   202→                return
+   203→   203→            done += 1
+   204→   204→        log(f"tts prewarm: {done}/{len(PREWARM)} lines cached — summon speech is instant")
+   205→   205→
+   206→   206→
+   207→   207→class VoiceOut:
+   208→   208→    """pygame mixer opened ONCE at boot."""
+   209→   209→
+   210→   210→    def __init__(self):
+   211→   211→        self.mixer_ready = False
+   212→   212→        if pygame is not None:
+   213→   213→            try:
+   214→   214→                pygame.mixer.init()
+   215→   215→                self.mixer_ready = True
+   216→   216→            except Exception as e:
+   217→   217→                log(f"mixer init failed: {e}")
+   218→   218→
+   219→   219→    def play_file(self, path):
+   220→   220→        try:
+   221→   221→            pygame.mixer.music.load(path)
+   222→   222→            pygame.mixer.music.play()
+   223→   223→            while pygame.mixer.music.get_busy():
+   224→   224→                time.sleep(0.05)
+   225→   225→            return True
+   226→   226→        except Exception as e:
+   227→   227→            log(f"playback failed: {e}")
+   228→   228→            return False
+   229→   229→
+   230→   230→
+   231→   231→# ================================================================== wake engines
+   232→   232→class CloudWake:
+   233→   233→    """Fallback only: short chunks + strict phrase-initial match (plan item 4)."""
+   234→   234→
+   235→   235→    def __init__(self, rec, mic):
+   236→   236→        self.rec, self.mic = rec, mic
+   237→   237→        self.pattern = re.compile(
+   238→   238→            r"^\s*(hey|hei|hi|ei|oi|ok|এই|হেই|আরে)?\s*(jini|jinni|genie|জিনি)\b")
+   239→   239→
+   240→   240→    def wait(self):
+   241→   241→        log("wake: cloud fallback active — say 'Hey Jini' clearly")
+   242→   242→        while True:
+   243→   243→            try:
+   244→   244→                with self.mic as source:
+   245→   245→                    audio = self.rec.listen(source, timeout=2, phrase_time_limit=3)
+   246→   246→                text = self.rec.recognize_google(audio, language="en-IN").lower()
+   247→   247→                if self.pattern.match(text):
+   248→   248→                    log(f"wake matched: {text!r}")
+   249→   249→                    return
+   250→   250→            except sr.WaitTimeoutError:
+   251→   251→                pass
+   252→   252→            except Exception:
+   253→   253→                time.sleep(0.3)
+   254→   254→
+   255→   255→
+   256→   256→class LocalWake:
+   257→   257→    """openWakeWord: local, offline, tens of milliseconds, nothing uploaded (gap 3)."""
+   258→   258→
+   259→   259→    def __init__(self):
+   260→   260→        from openwakeword.model import Model
+   261→   261→        custom = CONFIG["custom_wake_model"]
+   262→   262→        if os.path.exists(custom):
+   263→   263→            self.model = Model(wakeword_models=[custom], inference_framework="onnx")
+   264→   264→            self.label = "hey_jini"
+   265→   265→            log("wake: local custom model models/hey_jini.onnx")
+   266→   266→        else:
+   267→   267→            self.model = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+   268→   268→            self.label = "hey_jarvis"
+   269→   269→            log("wake: local built-in 'hey_jarvis' until a custom hey_jini.onnx "
+   270→   270→                "is dropped into models/")
+   271→   271→
+   272→   272→    def wait(self):
+   273→   273→        import pyaudio
+   274→   274→        audio = pyaudio.PyAudio()
+   275→   275→        stream = audio.open(format=pyaudio.paInt16, channels=1, rate=16000,
+   276→   276→                            input=True, frames_per_buffer=1280)
+   277→   277→        try:
+   278→   278→            while True:
+   279→   279→                chunk = stream.read(1280, exception_on_overflow=False)
+   280→   280→                if self.model.predict(chunk).get(self.label, 0) >= CONFIG["wake_threshold"]:
+   281→   281→                    self.model.reset()
+   282→   282→                    log(f"wake detected locally: {self.label}")
+   283→   283→                    return
+   284→   284→        finally:
+   285→   285→            stream.stop_stream()
+   286→   286→            stream.close()
+   287→   287→            audio.terminate()
+   288→   288→
+   289→   289→
+   290→   290→def build_wake(rec, mic):
+   291→   291→    mode = CONFIG["wake_mode"]
+   292→   292→    if mode == "cloud":
+   293→   293→        return CloudWake(rec, mic)
+   294→   294→    if mode == "local":
+   295→   295→        return LocalWake()
+   296→   296→    try:
+   297→   297→        return LocalWake()
+   298→   298→    except Exception as e:
+   299→   299→        log(f"local wake unavailable ({e.__class__.__name__}: {e}) — cloud fallback")
+   300→   300→        return CloudWake(rec, mic)
+   301→   301→
+   302→   302→
+   303→   303→# ================================================================== brain
+   304→   304→SYSTEM_PROMPT = (
+   305→   305→    "You are Jini (জিনি), the blue genie from the magic lamp, now living inside "
+   306→   306→    "your master's Windows PC as a personal desktop assistant — like JARVIS. "
+   307→   307→    "Personality: warm, playful, slightly theatrical. You call the user 'আকা' "
+   308→   308→    "(Meri Aka, my master) and love being helpful. "
+   309→   309→    "Always answer in Bengali (bn-BD), in one or two short sentences, unless the "
+   310→   310→    "user writes in English and clearly expects English. Never use markdown or "
+   311→   311→    "emoji. When the user asks you to control the PC — open or close apps, play "
+   312→   312→    "music, change volume, press keys, run system commands, look at the screen — "
+   313→   313→    "use the provided tools instead of describing how. Destructive commands are "
+   314→   314→    "confirmed by the harness before execution; do not add your own warnings. "
+   315→   315→    "For anything not about the PC, just answer briefly and kindly."
+   316→   316→)
+   317→   317→
+   318→   318→
+   319→   319→def tool_play_youtube_video(query: str) -> dict:
+   320→   320→    """Play a video or song on YouTube. Use for music, songs, videos, trailers."""
+   321→   321→    import pywhatkit
+   322→   322→    pywhatkit.playonyt(query)
+   323→   323→    return {"done": True, "played": query}
+   324→   324→
+   325→   325→
+   326→   326→def tool_control_applications(app_name: str, action: str = "open") -> dict:
+   327→   327→    """Open or close an installed application, e.g. notepad, chrome, calculator, vscode."""
+   328→   328→    import AppOpener
+   329→   329→    name = app_name.strip().lower()
+   330→   330→    if action != "close" and name in ("notepad", "paint", "calculator", "explorer"):
+   331→   331→        os.system(f"start {name}")
+   332→   332→        return {"done": True, "app": name, "action": action}
+   333→   333→    if action == "close":
+   334→   334→        AppOpener.close(name, match_depth=2, throw_error=False, output=False)
+   335→   335→    else:
+   336→   336→        AppOpener.open(name, match_depth=2, throw_error=False, output=False)
+   337→   337→    return {"done": True, "app": name, "action": action}
+   338→   338→
+   339→   339→
+   340→   340→def tool_keyboard_mouse_media(key_action: str, key: str = "") -> dict:
+   341→   341→    """Media and keys: volume up/down/mute, play/pause, next/previous track, or type text."""
+   342→   342→    import pyautogui
+   343→   343→    act = key_action.strip().lower()
+   344→   344→    presses = {"volumeup": "volumeup", "volume up": "volumeup",
+   345→   345→               "volumedown": "volumedown", "volume down": "volumedown",
+   346→   346→               "mute": "volumemute", "play": "playpause", "pause": "playpause",
+   347→   347→               "play/pause": "playpause", "next": "nexttrack",
+   348→   348→               "previous": "prevtrack", "prev": "prevtrack"}
+   349→   349→    if act in presses:
+   350→   350→        n = 10 if "volume" in act else 1
+   351→   351→        for _ in range(n):
+   352→   352→            pyautogui.press(presses[act])
+   353→   353→    elif act == "type" and key:
+   354→   354→        pyautogui.typewrite(key, interval=0.03)
+   355→   355→    elif act == "press" and key:
+   356→   356→        pyautogui.press(key)
+   357→   357→    else:
+   358→   358→        return {"done": False, "why": "unknown action"}
+   359→   359→    return {"done": True, "action": act, "key": key}
+   360→   360→
+   361→   361→
+   362→   362→def tool_system_power_and_shell(action: str, command: str = "") -> dict:
+   363→   363→    """System control. action: shutdown | restart | sleep | lock | status | shell.
+   364→   364→    'shell' runs a PowerShell command from `command`. Destructive actions are
+   365→   365→    confirmed by the harness with a spoken yes before this runs."""
+   366→   366→    import subprocess
+   367→   367→    action = action.strip().lower()
+   368→   368→    if action == "shutdown":
+   369→   369→        os.system("shutdown /s /t 20")
+   370→   370→        return {"done": True, "action": "shutdown", "note": "20 s delay"}
+   371→   371→    if action == "restart":
+   372→   372→        os.system("shutdown /r /t 20")
+   373→   373→        return {"done": True, "action": "restart", "note": "20 s delay"}
+   374→   374→    if action == "sleep":
+   375→   375→        os.system("rundll32.exe powrprof.dll,SetSuspendState 0,1,0")
+   376→   376→        return {"done": True, "action": "sleep"}
+   377→   377→    if action == "lock":
+   378→   378→        os.system("rundll32.exe user32.dll,LockWorkStation")
+   379→   379→        return {"done": True, "action": "lock"}
+   380→   380→    if action == "status":
+   381→   381→        if psutil is None:
+   382→   382→            return {"done": False, "why": "psutil missing"}
+   383→   383→        b = psutil.sensors_battery()
+   384→   384→        return {"cpu": psutil.cpu_percent(interval=0.4),
+   385→   385→                "memory": psutil.virtual_memory().percent,
+   386→   386→                "battery": (f"{b.percent}%", "plugged" if b.power_plugged else "battery") if b else None}
+   387→   387→    if action == "shell" and command:
+   388→   388→        out = subprocess.run(["powershell", "-NoProfile", "-Command", command],
+   389→   389→                             capture_output=True, text=True, timeout=25)
+   390→   390→        return {"done": out.returncode == 0, "output": (out.stdout or out.stderr)[-800:]}
+   391→   391→    return {"done": False, "why": "unknown action"}
+   392→   392→
+   393→   393→
+   394→   394→def tool_look_at_screen(question: str) -> dict:
+   395→   395→    """Capture the screen and answer a question about what is visible (screen vision)."""
+   396→   396→    if pyautogui is None or genai is None:
+   397→   397→        return {"done": False, "why": "screen vision not available"}
+   398→   398→    buf = io.BytesIO()
+   399→   399→    pyautogui.screenshot().save(buf, format="PNG")
+   400→   400→    try:
+   401→   401→        r = genai_client().models.generate_content(
+   402→   402→            model=CONFIG["model"],
+   403→   403→            contents=[gtypes.Part.from_bytes(data=buf.getvalue(), mime_type="image/png"),
+   404→   404→                      f"Look at this screenshot and answer in Bengali, briefly: {question}"])
+   405→   405→        return {"done": True, "answer": r.text or ""}
+   406→   406→    except Exception as e:
+   407→   407→        return {"done": False, "why": str(e)}
+   408→   408→
+   409→   409→
+   410→   410→TOOLS = {
+   411→   411→    "play_youtube_video": tool_play_youtube_video,
+   412→   412→    "control_applications": tool_control_applications,
+   413→   413→    "keyboard_mouse_media": tool_keyboard_mouse_media,
+   414→   414→    "system_power_and_shell": tool_system_power_and_shell,
+   415→   415→    "look_at_screen": tool_look_at_screen,
+   416→   416→}
+   417→   417→CONFIRMED_ACTIONS = ("shutdown", "restart", "sleep", "lock", "shell")
+   418→   418→
+   419→   419→_client = None
+   420→   420→
+   421→   421→
+   422→   422→def genai_client():
+   423→   423→    global _client
+   424→   424→    if _client is None:
+   425→   425→        _client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+   426→   426→    return _client
+   427→   427→
+   428→   428→
+   429→   429→def brain_available():
+   430→   430→    return genai is not None and bool(os.environ.get("GEMINI_API_KEY"))
+   431→   431→
+   432→   432→
+   433→   433→class Brain:
+   434→   434→    """Gemini 2.5 Flash + rolling 10-turn memory + client-side tool loop (gap 5)."""
+   435→   435→
+   436→   436→    def __init__(self):
+   437→   437→        self.history = deque(maxlen=CONFIG["history_turns"] * 2)
+   438→   438→
+   439→   439→    def ask(self, text, speak, listen_once):
+   440→   440→        contents = list(self.history)
+   441→   441→        contents.append(gtypes.Content(role="user", parts=[gtypes.Part(text=text)]))
+   442→   442→        for _ in range(5):                       # bounded tool loop
+   443→   443→            resp = genai_client().models.generate_content(
+   444→   444→                model=CONFIG["model"],
+   445→   445→                contents=contents,
+   446→   446→                config=gtypes.GenerateContentConfig(
+   447→   447→                    system_instruction=SYSTEM_PROMPT,
+   448→   448→                    tools=list(TOOLS.values()),
+   449→   449→                    temperature=0.4))
+   450→   450→            cand = resp.candidates[0] if resp.candidates else None
+   451→   451→            parts = cand.content.parts if cand and cand.content else []
+   452→   452→            calls = [p.function_call for p in parts if p.function_call]
+   453→   453→            if not calls:
+   454→   454→                reply = resp.text or ""
+   455→   455→                self._remember(text, reply)
+   456→   456→                return reply
+   457→   457→            contents.append(gtypes.Content(role="model", parts=[
+   458→   458→                gtypes.Part(function_call=c) for c in calls]))
+   459→   459→            for c in calls:
+   460→   460→                result = self._run_tool(c, speak, listen_once)
+   461→   461→                log(f"tool {c.name} -> {str(result)[:110]}")
+   462→   462→                contents.append(gtypes.Content(role="user", parts=[
+   463→   463→                    gtypes.Part(function_response=gtypes.FunctionResponse(
+   464→   464→                        name=c.name, response=result))]))
+   465→   465→        return ""
+   466→   466→
+   467→   467→    def _run_tool(self, call, speak, listen_once):
+   468→   468→        fn = TOOLS.get(call.name)
+   469→   469→        if fn is None:
+   470→   470→            return {"done": False, "why": "unknown tool"}
+   471→   471→        args = dict(call.args or {})
+   472→   472→        if call.name == "system_power_and_shell":
+   473→   473→            action = str(args.get("action", "")).strip().lower()
+   474→   474→            if action in CONFIRMED_ACTIONS:      # phase 3: spoken confirmation gate
+   475→   475→                speak(L["confirm"])
+   476→   476→                answer = listen_once(timeout=CONFIG["command_max_s"])
+   477→   477→                log(f"confirmation heard: {answer!r}")
+   478→   478→                if not (answer and any(w in answer.lower() for w in YES_WORDS)):
+   479→   479→                    speak(L["cancelled"])
+   480→   480→                    return {"done": False, "cancelled": "user did not confirm"}
+   481→   481→        try:
+   482→   482→            return fn(**args)
+   483→   483→        except Exception as e:
+   484→   484→            return {"done": False, "error": str(e)}
+   485→   485→
+   486→   486→    def _remember(self, user_text, model_text):
+   487→   487→        self.history.append(gtypes.Content(role="user",
+   488→   488→                                           parts=[gtypes.Part(text=user_text)]))
+   489→   489→        if model_text:
+   490→   490→            self.history.append(gtypes.Content(role="model",
+   491→   491→                                               parts=[gtypes.Part(text=model_text)]))
+   492→   492→
+   493→   493→
+   494→   494→# ================================================================== recognition
+   495→   495→def transcribe(rec, audio):
+   496→   496→    """Gemini audio (bn+en+banglish) -> bn-BD Google -> en-IN Google (gap 4)."""
+   497→   497→    if brain_available():
+   498→   498→        try:
+   499→   499→            wav = audio.get_wav_data()
+   500→   500→            r = genai_client().models.generate_content(
+   501→   501→                model=CONFIG["model"],
+   502→   502→                contents=[
+   503→   503→                    gtypes.Part.from_bytes(data=wav, mime_type="audio/wav"),
+   504→   504→                    "Transcribe exactly what is said in this short voice command, "
+   505→   505→                    "in its original script (Bengali, English, or mixed). "
+   506→   506→                    "Output ONLY the transcription, nothing else."])
+   507→   507→            text = (r.text or "").strip().strip('"')
+   508→   508→            if text:
+   509→   509→                return text, "gemini"
+   510→   510→        except Exception as e:
+   511→   511→            log(f"gemini stt failed: {e.__class__.__name__}")
+   512→   512→    for lang in ("bn-BD", "en-IN"):
+   513→   513→        try:
+   514→   514→            return rec.recognize_google(audio, language=lang), f"google-{lang}"
+   515→   515→        except sr.UnknownValueError:
+   516→   516→            continue
+   517→   517→        except Exception as e:
+   518→   518→            log(f"google stt ({lang}) failed: {e.__class__.__name__}")
+   519→   519→    return None, None
+   520→   520→
+   521→   521→
+   522→   522→def is_exit(text):
+   523→   523→    t = text.lower().strip()
+   524→   524→    return any(p in t for p in EXIT_PHRASES)
+   525→   525→
+   526→   526→
+   527→   527→# ================================================================== overlay bridge
+   528→   528→class Overlay:
+   529→   529→    def __init__(self, window):
+   530→   530→        self.win = window
+   531→   531→
+   532→   532→    def set_state(self, state, subtitle=None):
+   533→   533→        if self.win is None:
+   534→   534→            return
+   535→   535→        try:
+   536→   536→            sub = json.dumps(subtitle if subtitle is not None else "", ensure_ascii=False)
+   537→   537→            self.win.evaluate_js(f"setState({json.dumps(state)}, {sub})")
+   538→   538→        except Exception as e:
+   539→   539→            log(f"overlay set_state failed: {e.__class__.__name__}")
+   540→   540→
+   541→   541→
+   542→   542→def speak_line(text, overlay, voice_out, engine, end_state="idle"):
+   543→   543→    """Cache-first synthesis -> talking -> playback -> idle. Offline: subtitle only."""
+   544→   544→    overlay.set_state("talking", text)
+   545→   545→    path = engine.synth(text)
+   546→   546→    if path and voice_out.mixer_ready:
+   547→   547→        voice_out.play_file(path)
+   548→   548→    else:
+   549→   549→        time.sleep(min(6, 0.5 + len(text) * 0.05))    # subtitle-only fallback
+   550→   550→    overlay.set_state(end_state, "")
+   551→   551→
+   552→   552→
+   553→   553→# ================================================================== worker loop
+   554→   554→def jini_worker(stop_event, wake_event, overlay, engine):
+   555→   555→    voice_out = VoiceOut()
+   556→   556→    rec = sr.Recognizer() if sr is not None else None
+   557→   557→    if rec:
+   558→   558→        rec.dynamic_energy_threshold = True
+   559→   559→    mic = None
+   560→   560→    try:
+   561→   561→        mic = sr.Microphone()
+   562→   562→        with mic as source:
+   563→   563→            rec.adjust_for_ambient_noise(source, duration=0.6)   # once per boot
+   564→   564→    except Exception as e:
+   565→   565→        mic = None
+   566→   566→        log(f"microphone unavailable: {e} — summon by hotkey/tray still works")
+   567→   567→
+   568→   568→    brain = Brain() if brain_available() else None
+   569→   569→    if brain is None:
+   570→   570→        log("brain disabled: set GEMINI_API_KEY (setx GEMINI_API_KEY \"key\")")
+   571→   571→
+   572→   572→    voice_hit = threading.Event()          # local wake engine -> voice summon
+   573→   573→
+   574→   574→    if mic is not None:
+   575→   575→        wake = build_wake(rec, mic)
+   576→   576→
+   577→   577→        def wake_listener():
+   578→   578→            while not stop_event.is_set():
+   579→   579→                try:
+   580→   580→                    wake.wait()
+   581→   581→                    voice_hit.set()
+   582→   582→                except Exception as e:      # engine died: fall back gracefully
+   583→   583→                    log(f"wake engine stopped: {e.__class__.__name__}: {e}")
+   584→   584→                    time.sleep(2)
+   585→   585→        threading.Thread(target=wake_listener, daemon=True).start()
+   586→   586→
+   587→   587→    def speak(text, end_state="idle"):
+   588→   588→        speak_line(text, overlay, voice_out, engine, end_state)
+   589→   589→
+   590→   590→    def listen_once(timeout=None):
+   591→   591→        if mic is None:
+   592→   592→            return None
+   593→   593→        timeout = timeout or CONFIG["command_max_s"]
+   594→   594→        overlay.set_state("listening", "")
+   595→   595→        try:
+   596→   596→            with mic as source:
+   597→   597→                audio = rec.listen(source, timeout=timeout, phrase_time_limit=timeout)
+   598→   598→        except sr.WaitTimeoutError:
+   599→   599→            overlay.set_state("idle")
+   600→   600→            return None
+   601→   601→        overlay.set_state("thinking", L["thinking_hint"])
+   602→   602→        text, how = transcribe(rec, audio)
+   603→   603→        log(f"heard ({how}): {text!r}")
+   604→   604→        return text
+   605→   605→
+   606→   606→    def wait_for_summon():
+   607→   607→        """Voice wake, hotkey or tray — whichever comes first."""
+   608→   608→        while not stop_event.is_set():
+   609→   609→            if voice_hit.is_set():
+   610→   610→                voice_hit.clear()
+   611→   611→                return "voice"
+   612→   612→            if wake_event.is_set():
+   613→   613→                wake_event.clear()
+   614→   614→                return "manual"
+   615→   615→            time.sleep(0.04)
+   616→   616→        return None
+   617→   617→
+   618→   618→    while not stop_event.is_set():
+   619→   619→        source = wait_for_summon()
+   620→   620→        if source is None:
+   621→   621→            break
+   622→   622→        perf = Perf()
+   623→   623→        overlay.set_state("summon")              # instant visual before any speech
+   624→   624→        perf.lap("wake->summon")
+   625→   625→        speak(L["greeting"])                    # pre-generated at boot = instant
+   626→   626→        perf.lap("greeting")
+   627→   627→        misses = 0
+   628→   628→        session_open = True
+   629→   629→        while session_open and not stop_event.is_set():
+   630→   630→            text = listen_once()
+   631→   631→            if text is None:
+   632→   632→                misses += 1
+   633→   633→                if misses >= 2:
+   634→   634→                    speak(L["farewell"])
+   635→   635→                    overlay.set_state("dismiss")
+   636→   636→                    session_open = False
+   637→   637→                    perf.stop()
+   638→   638→                continue
+   639→   639→            misses = 0
+   640→   640→            if is_exit(text):
+   641→   641→                speak(L["farewell"])
+   642→   642→                overlay.set_state("dismiss")
+   643→   643→                session_open = False
+   644→   644→                perf.stop()
+   645→   645→                continue
+   646→   646→            if brain is None:
+   647→   647→                speak(L["sorry"])
+   648→   648→                continue
+   649→   649→            perf.lap("stt")
+   650→   650→            overlay.set_state("thinking", L["thinking_hint"])
+   651→   651→            try:
+   652→   652→                reply = brain.ask(text, speak, listen_once)
+   653→   653→            except Exception as e:
+   654→   654→                log(f"brain error: {e.__class__.__name__}: {e}")
+   655→   655→                reply = L["sorry"]
+   656→   656→            perf.lap("brain")
+   657→   657→            speak(reply or L["not_understood"])
+   658→   658→            perf.lap("speak")
+   659→   659→            perf.stop()
+   660→   660→
+   661→   661→
+   662→   662→# ================================================================== window, hotkey, tray
+   663→   663→def window_geometry():
+   664→   664→    w, h = CONFIG["window"]["w"], CONFIG["window"]["h"]
+   665→   665→    margin = CONFIG["window"]["margin"]
+   666→   666→    try:
+   667→   667→        s = webview.screens[0]
+   668→   668→        return max(0, s.width - w - margin), max(0, s.height - h - margin - 40), w, h
+   669→   669→    except Exception:
+   670→   670→        return 60, 60, w, h
+   671→   671→
+   672→   672→
+   673→   673→def make_window():
+   674→   674→    if webview is None:
+   675→   675→        return None
+   676→   676→    x, y, w, h = window_geometry()
+   677→   677→    return webview.create_window(
+   678→   678→        "Jini", url=os.path.join(BASE_DIR, "overlay.html"),
+   679→   679→        x=x, y=y, width=w, height=h,
+   680→   680→        frameless=True, transparent=True, on_top=True, easy_drag=True)
+   681→   681→
+   682→   682→
+   683→   683→def start_hotkey(wake_event):
+   684→   684→    try:
+   685→   685→        import keyboard
+   686→   686→    except Exception:
+   687→   687→        log("hotkey unavailable: pip install keyboard")
+   688→   688→        return
+   689→   689→    def toggle():
+   690→   690→        if wake_event.is_set():
+   691→   691→            wake_event.clear()
+   692→   692→            log("hotkey: summon withdrawn")
+   693→   693→        else:
+   694→   694→            wake_event.set()
+   695→   695→            log("hotkey: summon requested")
+   696→   696→    try:
+   697→   697→        keyboard.add_hotkey(CONFIG["hotkey"], toggle)
+   698→   698→        log(f"hotkey {CONFIG['hotkey']} = summon")
+   699→   699→    except Exception as e:
+   700→   700→        log(f"hotkey failed: {e}")
+   701→   701→
+   702→   702→
+   703→   703→def start_tray(wake_event, stop_event, window):
+   704→   704→    try:
+   705→   705→        import pystray
+   706→   706→        from PIL import Image
+   707→   707→        from pystray import Menu, MenuItem
+   708→   708→    except Exception:
+   709→   709→        log("tray unavailable: pip install pystray")
+   710→   710→        return None
+   711→   711→
+   712→   712→    def on_summon(item):
+   713→   713→        wake_event.set()
+   714→   714→
+   715→   715→    def on_quit(item):
+   716→   716→        stop_event.set()
+   717→   717→        if window is not None:
+   718→   718→            try:
+   719→   719→                window.destroy()
+   720→   720→            except Exception:
+   721→   721→                pass
+   722→   722→
+   723→   723→    try:
+   724→   724→        image = Image.open(os.path.join(ASSETS, "pose.png")).convert("RGBA").resize((64, 64))
+   725→   725→    except Exception:
+   726→   726→        image = Image.new("RGBA", (64, 64), (40, 90, 200, 255))
+   727→   727→    icon = pystray.Icon(
+   728→   728→        "Jini", image, "Jini",
+   729→   729→        Menu(MenuItem("Summon Jini (Ctrl+Alt+J)", on_summon),
+   730→   730→             MenuItem("Quit Jini", on_quit)))
+   731→   731→    threading.Thread(target=icon.run, daemon=True).start()
+   732→   732→    log("tray icon active")
+   733→   733→    return icon
+   734→   734→
+   735→   735→
+   736→   736→# ================================================================== main
+   737→   737→def main():
+   738→   738→    log("boot")
+   739→   739→    if not os.environ.get("GEMINI_API_KEY"):
+   740→   740→        log("WARNING: GEMINI_API_KEY not set — brain stays disabled. "
+   741→   741→            "PowerShell: setx GEMINI_API_KEY \"your key\"")
+   742→   742→    engine = TTSEngine(CONFIG["voice"], CONFIG["rate"])
+   743→   743→    stop_event = threading.Event()
+   744→   744→    wake_event = threading.Event()
+   745→   745→    window = make_window()
+   746→   746→    overlay = Overlay(window)
+   747→   747→    start_hotkey(wake_event)
+   748→   748→    tray = start_tray(wake_event, stop_event, window)
+   749→   749→
+   750→   750→    threading.Thread(target=jini_worker,
+   751→   751→                    args=(stop_event, wake_event, overlay, engine),
+   752→   752→                    daemon=True).start()
+   753→   753→
+   754→   754→    if window is not None:
+   755→   755→        webview.start()
+   756→   756→    else:
+   757→   757→        stop_event.wait()
+   758→   758→    log("shutting down")
+   759→   759→    if tray:
+   760→   760→        tray.stop()
+   761→   761→    try:
+   762→   762→        import keyboard
+   763→   763→        keyboard.unhook_all()
+   764→   764→    except Exception:
+   765→   765→        pass
+   766→   766→    if pygame is not None:
+   767→   767→        try:
+   768→   768→            pygame.mixer.quit()
+   769→   769→        except Exception:
+   770→   770→            pass
+   771→   771→
+   772→   772→
+   773→   773→if __name__ == "__main__":
+   774→   774→    main()
+   775→   775→

@@ -33,7 +33,9 @@ import hashlib
 import io
 import json
 import os
+import queue
 import re
+import sys
 import threading
 import time
 from collections import deque
@@ -50,6 +52,7 @@ CONFIG = {
     "model": "gemini-2.5-flash",
     "window": {"w": 470, "h": 620, "margin": 36},
     "visible_at_boot": False,         # genie stays ghosted until summoned
+    "boot_hint": True,                # proof-of-life: summon + hint at boot, then ghost
     "hotkey": "ctrl+alt+j",
     "wake_mode": "auto",              # auto | local | cloud
     "custom_wake_model": os.path.join(BASE_DIR, "models", "hey_jini.onnx"),
@@ -318,22 +321,37 @@ SYSTEM_PROMPT = (
 
 def tool_play_youtube_video(query: str) -> dict:
     """Play a video or song on YouTube. Use for music, songs, videos, trailers."""
-    import pywhatkit
-    pywhatkit.playonyt(query)
+    try:
+        import pywhatkit
+        pywhatkit.playonyt(query)
+    except ImportError:                     # optional package: browser still works
+        import urllib.parse
+        import webbrowser
+        webbrowser.open("https://www.youtube.com/results?search_query="
+                        + urllib.parse.quote_plus(query))
     return {"done": True, "played": query}
 
 
 def tool_control_applications(app_name: str, action: str = "open") -> dict:
     """Open or close an installed application, e.g. notepad, chrome, calculator, vscode."""
-    import AppOpener
     name = app_name.strip().lower()
-    if action != "close" and name in ("notepad", "paint", "calculator", "explorer"):
+    if os.name == "nt" and action != "close" and \
+            name in ("notepad", "paint", "calculator", "explorer"):
         os.system(f"start {name}")
         return {"done": True, "app": name, "action": action}
-    if action == "close":
-        AppOpener.close(name, match_depth=2, throw_error=False, output=False)
-    else:
-        AppOpener.open(name, match_depth=2, throw_error=False, output=False)
+    try:
+        import AppOpener                       # best app matching when present
+        if action == "close":
+            AppOpener.close(name, match_depth=2, throw_error=False, output=False)
+        else:
+            AppOpener.open(name, match_depth=2, throw_error=False, output=False)
+    except ImportError:                        # fallback: shell start / taskkill
+        if os.name != "nt":
+            return {"done": False, "why": "app control needs Windows"}
+        if action == "close":
+            os.system(f'taskkill /IM "{name}.exe" /F')
+        else:
+            os.system(f'start "" "{name}"')
     return {"done": True, "app": name, "action": action}
 
 
@@ -383,7 +401,8 @@ def tool_system_power_and_shell(action: str, command: str = "") -> dict:
         b = psutil.sensors_battery()
         return {"cpu": psutil.cpu_percent(interval=0.4),
                 "memory": psutil.virtual_memory().percent,
-                "battery": (f"{b.percent}%", "plugged" if b.power_plugged else "battery") if b else None}
+                "battery": f"{b.percent}%" + (" (charging)" if b.power_plugged
+                                               else " (on battery)") if b else None}
     if action == "shell" and command:
         out = subprocess.run(["powershell", "-NoProfile", "-Command", command],
                              capture_output=True, text=True, timeout=25)
@@ -430,6 +449,20 @@ def brain_available():
     return genai is not None and bool(os.environ.get("GEMINI_API_KEY"))
 
 
+def disable_afc():
+    """Disable SDK-side automatic function calling (works across SDK versions).
+
+    google-genai runs Python tools ITSELF by default and hides the function
+    calls from us — which silently bypassed the spoken confirmation gate for
+    shutdown / restart / sleep / lock / shell. Disabling it makes the model
+    return the calls so Brain.ask's loop (with confirmation) runs them.
+    """
+    try:
+        return gtypes.AutomaticFunctionCallingConfig(disable=True)
+    except Exception:
+        return {"disable": True}   # accepted dict form on older SDK versions
+
+
 class Brain:
     """Gemini 2.5 Flash + rolling 10-turn memory + client-side tool loop (gap 5)."""
 
@@ -446,7 +479,8 @@ class Brain:
                 config=gtypes.GenerateContentConfig(
                     system_instruction=SYSTEM_PROMPT,
                     tools=list(TOOLS.values()),
-                    temperature=0.4))
+                    temperature=0.4,
+                    automatic_function_calling=disable_afc()))
             cand = resp.candidates[0] if resp.candidates else None
             parts = cand.content.parts if cand and cand.content else []
             calls = [p.function_call for p in parts if p.function_call]
@@ -551,7 +585,7 @@ def speak_line(text, overlay, voice_out, engine, end_state="idle"):
 
 
 # ================================================================== worker loop
-def jini_worker(stop_event, wake_event, overlay, engine):
+def jini_worker(stop_event, wake_event, overlay, engine, session_active):
     voice_out = VoiceOut()
     rec = sr.Recognizer() if sr is not None else None
     if rec:
@@ -563,7 +597,22 @@ def jini_worker(stop_event, wake_event, overlay, engine):
             rec.adjust_for_ambient_noise(source, duration=0.6)   # once per boot
     except Exception as e:
         mic = None
-        log(f"microphone unavailable: {e} — summon by hotkey/tray still works")
+        log(f"microphone unavailable: {e} — hotkey/tray/typed chat still work")
+
+    # typed fallback so Jini is usable even with no mic / blocked mic
+    console_mode = "--text" in sys.argv or (
+        mic is None and sys.stdin is not None and sys.stdin.isatty())
+    typed = queue.Queue()
+    pending = []                        # first typed line -> first command
+    if console_mode:
+        def console_reader():
+            log("typed chat mode: type a command after each 'you> ' prompt")
+            while not stop_event.is_set():
+                try:
+                    typed.put(input("you> ").strip())
+                except (EOFError, RuntimeError, OSError):
+                    time.sleep(5)       # stdin vanished (e.g. pythonw): idle out
+        threading.Thread(target=console_reader, daemon=True).start()
 
     brain = Brain() if brain_available() else None
     if brain is None:
@@ -588,6 +637,15 @@ def jini_worker(stop_event, wake_event, overlay, engine):
         speak_line(text, overlay, voice_out, engine, end_state)
 
     def listen_once(timeout=None):
+        if console_mode:
+            if pending:
+                return pending.pop(0)
+            try:
+                text = typed.get(timeout=timeout or CONFIG["command_max_s"])
+            except queue.Empty:
+                return None
+            log(f"typed: {text!r}")
+            return text or None
         if mic is None:
             return None
         timeout = timeout or CONFIG["command_max_s"]
@@ -604,8 +662,17 @@ def jini_worker(stop_event, wake_event, overlay, engine):
         return text
 
     def wait_for_summon():
-        """Voice wake, hotkey or tray — whichever comes first."""
+        """Voice wake, hotkey, tray or a typed line — whichever comes first."""
         while not stop_event.is_set():
+            if console_mode:
+                try:
+                    line = typed.get(timeout=0.4)
+                except queue.Empty:
+                    pass
+                else:
+                    if line:
+                        pending.append(line)    # replayed as the first command
+                        return "typed"
             if voice_hit.is_set():
                 voice_hit.clear()
                 return "voice"
@@ -620,6 +687,7 @@ def jini_worker(stop_event, wake_event, overlay, engine):
         if source is None:
             break
         perf = Perf()
+        session_active.set()
         overlay.set_state("summon")              # instant visual before any speech
         perf.lap("wake->summon")
         speak(L["greeting"])                    # pre-generated at boot = instant
@@ -634,6 +702,7 @@ def jini_worker(stop_event, wake_event, overlay, engine):
                     speak(L["farewell"])
                     overlay.set_state("dismiss")
                     session_open = False
+                    session_active.clear()
                     perf.stop()
                 continue
             misses = 0
@@ -641,6 +710,7 @@ def jini_worker(stop_event, wake_event, overlay, engine):
                 speak(L["farewell"])
                 overlay.set_state("dismiss")
                 session_open = False
+                session_active.clear()
                 perf.stop()
                 continue
             if brain is None:
@@ -660,14 +730,30 @@ def jini_worker(stop_event, wake_event, overlay, engine):
 
 
 # ================================================================== window, hotkey, tray
+def screen_size():
+    """Screen size available BEFORE webview.start().
+
+    webview.screens is only populated once the GUI is up, which is why the old
+    code silently fell back to (60, 60) and parked the window top-left.
+    """
+    try:                                            # Windows: no GUI init needed
+        import ctypes
+        user32 = ctypes.windll.user32
+        return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    except Exception:
+        pass
+    try:
+        s = webview.screens[0]
+        return s.width, s.height
+    except Exception:
+        return 1920, 1080
+
+
 def window_geometry():
     w, h = CONFIG["window"]["w"], CONFIG["window"]["h"]
     margin = CONFIG["window"]["margin"]
-    try:
-        s = webview.screens[0]
-        return max(0, s.width - w - margin), max(0, s.height - h - margin - 40), w, h
-    except Exception:
-        return 60, 60, w, h
+    sw, sh = screen_size()
+    return max(0, sw - w - margin), max(0, sh - h - margin - 40), w, h
 
 
 def make_window():
@@ -734,25 +820,83 @@ def start_tray(wake_event, stop_event, window):
 
 
 # ================================================================== main
+def quick_self_check():
+    """The lines that answer 'why is nothing loading'. Read them first."""
+    log(f"python {sys.version.split()[0]} on {sys.platform}")
+    if webview is None:
+        log("BLOCKER: pywebview missing ->  pip install pywebview   "
+            "(or run:  python doctor.py --fix)")
+    missing = [f for f in ("summon", "idle", "listening", "magic",
+                           "talking", "dismiss")
+               if not os.path.exists(os.path.join(ASSETS, f + ".webm"))]
+    if missing:
+        log(f"BLOCKER: overlay clips missing in assets/: {missing}")
+    if not os.path.exists(os.path.join(BASE_DIR, "overlay.html")):
+        log("BLOCKER: overlay.html missing next to jini_assistant.py")
+    if not os.environ.get("GEMINI_API_KEY"):
+        log("WARNING: GEMINI_API_KEY not set — brain disabled.  "
+            "PowerShell:  setx GEMINI_API_KEY \"your key\"  (then reopen Jini)")
+    else:
+        log("brain: GEMINI_API_KEY found")
+
+
+def on_window_loaded(overlay, session_active, wake_event):
+    """Proof of life: the window IS up — show Jini briefly, then ghost him."""
+    log("overlay window loaded")
+    if "--demo" in sys.argv:
+        wake_event.set()                       # first run: full summon + greeting
+    if CONFIG["boot_hint"]:
+        overlay.set_state("summon",
+                          "জিনি প্রস্তুত! বলুন 'Hey Jini' বা চাপুন Ctrl+Alt+J")
+
+        def ghost_later():
+            time.sleep(7)
+            if not session_active.is_set():
+                overlay.set_state("dismiss", "")
+        threading.Thread(target=ghost_later, daemon=True).start()
+
+
 def main():
     log("boot")
-    if not os.environ.get("GEMINI_API_KEY"):
-        log("WARNING: GEMINI_API_KEY not set — brain stays disabled. "
-            "PowerShell: setx GEMINI_API_KEY \"your key\"")
+    quick_self_check()
     engine = TTSEngine(CONFIG["voice"], CONFIG["rate"])
     stop_event = threading.Event()
     wake_event = threading.Event()
+    session_active = threading.Event()
     window = make_window()
     overlay = Overlay(window)
     start_hotkey(wake_event)
     tray = start_tray(wake_event, stop_event, window)
 
+    if window is not None:
+        try:
+            window.events.loaded += \
+                lambda *a: on_window_loaded(overlay, session_active, wake_event)
+        except Exception as e:
+            log(f"window loaded-hook unavailable ({e})")
+    elif "--demo" in sys.argv:
+        wake_event.set()                       # headless run: no window to wait for
+
     threading.Thread(target=jini_worker,
-                    args=(stop_event, wake_event, overlay, engine),
+                    args=(stop_event, wake_event, overlay, engine, session_active),
                     daemon=True).start()
 
     if window is not None:
-        webview.start()
+        try:
+            webview.start()
+        except Exception as e:
+            log(f"window failed to start: {e.__class__.__name__}: {e}")
+            if os.name == "nt":
+                log("FIX on Windows: install the WebView2 runtime ->")
+                log("   winget install Microsoft.EdgeWebView2Runtime")
+            else:
+                log("FIX on this system: install pywebview's GUI bindings, e.g.")
+                log("   sudo apt install python3-gi gir1.2-webkit2-4.1")
+            log("   (or run:  python doctor.py)")
+            try:
+                input("Press Enter to close...")
+            except Exception:
+                pass
     else:
         stop_event.wait()
     log("shutting down")

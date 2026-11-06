@@ -16,8 +16,14 @@ import argparse
 import os
 import sys
 
-# pythonw shortcut path: use the launcher .bat so the working directory is right
-TARGET = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "start_jini.bat"))
+# prefer the silent launcher; fall back to the console one
+_CANDIDATES = ["start_jini_silent.bat", "start_jini.bat"]
+TARGET = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..",
+                 next((c for c in _CANDIDATES
+                       if os.path.exists(os.path.join(
+                           os.path.dirname(__file__), "..", c))),
+                      _CANDIDATES[0])))
 
 
 def startup_dir():
@@ -48,7 +54,9 @@ def install():
     lnk.WindowStyle = 7  # minimized
     lnk.save()
     print(f"installed: {shortcut_path()}")
+    print(f"target: {TARGET}")
     print("Jini will now start automatically after every reboot (pythonw, no console).")
+    print("First boot needs one successful run of start_jini.bat for the setup to exist.")
 
 
 def remove():

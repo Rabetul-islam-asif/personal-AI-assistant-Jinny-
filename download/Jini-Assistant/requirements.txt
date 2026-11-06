@@ -1,28 +1,41 @@
-# Project Jini — pinned dependencies (plan 4.4 step 5: a reinstall in six
-# months must not break the overlay). Python 3.10–3.12 on Windows recommended.
+# Project Jini — dependencies
 #
-#   python -m venv .venv
-#   .venv\Scripts\activate
-#   pip install -r requirements.txt
+# DON'T install by hand with this file. Just double-click  start_jini.bat  —
+# it creates a private .venv and runs  doctor.py --fix , which installs the
+# list below ONE PACKAGE AT A TIME so a single failure (e.g. PyAudio on an
+# unusual Python build) can never leave the whole project unloadable.
+#
+# Manually:   python -m venv .venv
+#             .venv\Scripts\pip install -r requirements.txt
 #
 # GEMINI_API_KEY must be set once, outside this file:
-#   setx GEMINI_API_KEY "your key"
+#             setx GEMINI_API_KEY "your key"
 
+# ---- core: the overlay window, voice and the brain -------------------------
 pywebview==5.4
 edge-tts==7.3.1
-SpeechRecognition==3.16.1
-PyAudio==0.2.14
 pygame==2.6.1
-google-genai==1.21.1
+SpeechRecognition==3.16.1
+PyAudio==0.2.14          # Windows wheels for 3.8-3.13; if it fails -> typed chat mode
+google-genai==1.21.1     # if the pin fails, doctor installs ">=1.21,<3"
+
+# ---- tools the brain can use ------------------------------------------------
 pyautogui==0.9.54
-pywhatkit==5.4
-AppOpener==1.7
 psutil==7.2.2
+
+# ---- hotkey, tray icon and the image it uses --------------------------------
 keyboard==0.13.5
 pystray==0.19.5
 Pillow==11.3.0
 
-# ---- local wake word (Phase 2, strongly recommended) ----------------------
+# ---- optional niceties (each has a built-in fallback) ----------------------
+pywhatkit==5.4          # nicer YouTube opening; else plain browser search
+AppOpener==1.7          # smarter app opening/closing; else start/taskkill
+
+# ---- boot-start shortcut only (tools/install_startup.py) --------------------
+# pywin32==306           # pip install pywin32   then run install_startup.py
+
+# ---- local wake word (Phase 2, strongly recommended) -----------------------
 # openWakeWord pulls tflite-runtime, which has no Windows wheels. Install it
 # without dependencies, plus what it actually needs on Windows:
 #
@@ -32,6 +45,5 @@ Pillow==11.3.0
 #
 # Without openwakeword, Jini falls back to the slower cloud wake loop.
 
-# ---- asset pipeline only (tools/build_assets.py, already ran; needed only
-#      to rebuild the clips from assets/genie.mp4) ---------------------------
+# ---- asset pipeline only (tools/build_assets.py; already ran) ---------------
 # numpy>=1.26  scipy  pillow  +  ffmpeg on PATH (winget install Gyan.FFmpeg)
