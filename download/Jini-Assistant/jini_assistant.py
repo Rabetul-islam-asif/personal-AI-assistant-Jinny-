@@ -353,6 +353,9 @@ SYSTEM_PROMPT = (
     "When asked about Google Classroom, homework, assignments, or deadlines, use the "
     "classroom tools and report course names, assignment titles, and exact due dates clearly "
     "in natural Bengali. Point out online class or meeting links clearly. "
+    "When asked about emails, use the email tools to check unread emails, search inbox, or compose new ones. "
+    "When reporting unread emails, state the sender and subject clearly in conversational Bengali. "
+    "Sending emails is confirmed by the harness before execution; always ensure the recipient and subject are clear. "
     "For anything not about the PC, just answer briefly and kindly."
 )
 
@@ -477,6 +480,17 @@ except Exception:
     tool_check_classroom_deadlines = None
     tool_get_classroom_announcements = None
 
+try:
+    from tools.email_tool import (
+        tool_read_unread_emails,
+        tool_search_emails,
+        tool_send_email,
+    )
+except Exception:
+    tool_read_unread_emails = None
+    tool_search_emails = None
+    tool_send_email = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -487,13 +501,15 @@ TOOL_FUNCTIONS = [
 ]
 if tool_check_classroom_deadlines:
     TOOL_FUNCTIONS.extend([tool_check_classroom_deadlines, tool_get_classroom_announcements])
+if tool_read_unread_emails:
+    TOOL_FUNCTIONS.extend([tool_read_unread_emails, tool_search_emails, tool_send_email])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix
 for fn in TOOL_FUNCTIONS:
     if fn.__name__.startswith("tool_"):
         TOOLS[fn.__name__[5:]] = fn
-CONFIRMED_ACTIONS = ("shutdown", "restart", "sleep", "lock", "shell")
+CONFIRMED_ACTIONS = ("shutdown", "restart", "sleep", "lock", "shell", "send_email", "tool_send_email")
 
 _client = None
 
@@ -565,9 +581,7 @@ class Brain:
         if fn is None:
             return {"done": False, "why": "unknown tool"}
         args = dict(call.args or {})
-        if clean_name == "system_power_and_shell":
-            action = str(args.get("action", "")).strip().lower()
-            if action in CONFIRMED_ACTIONS:      # phase 3: spoken confirmation gate
+        if (clean_name == "system_power_and_shell" and str(args.get("action", "")).strip().lower() in CONFIRMED_ACTIONS) or clean_name in CONFIRMED_ACTIONS:      # phase 3: spoken confirmation gate
                 speak(L["confirm"])
                 answer = listen_once(timeout=CONFIG["command_max_s"])
                 log(f"confirmation heard: {answer!r}")

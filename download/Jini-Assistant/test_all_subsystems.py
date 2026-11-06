@@ -14,6 +14,13 @@ import os
 import io
 import json
 import time
+try:
+    if sys.stdout.encoding != "utf-8":
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if sys.stderr.encoding != "utf-8":
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSETS_DIR = os.path.join(BASE_DIR, "assets")
@@ -181,6 +188,17 @@ def test_classroom_integration():
     except Exception as e:
         return False, f"Classroom tool error: {e}"
 
+# 10. Email Manager Tool Integration
+def test_email_integration():
+    try:
+        from tools.email_tool import tool_read_unread_emails, _email_manager
+        res = tool_read_unread_emails()
+        if not _email_manager.is_configured():
+            return True, "Email Manager installed & responsive (unconfigured mode: prompts user to run setup_email.py)"
+        return True, f"Email Manager active. Count: {res.get('count', 0)}"
+    except Exception as e:
+        return False, f"Email Manager error: {e}"
+
 def main():
     print("=" * 64)
     print("PROJECT JINI - FULL SUBSYSTEM TEST SUITE")
@@ -194,6 +212,7 @@ def main():
     check("7. Screen Vision (Gemini Vision)", test_screen_vision)
     check("8. Microphone & Speech Recognition", test_mic)
     check("9. Google Classroom Tool Integration", test_classroom_integration)
+    check("10. Email Manager Tool Integration", test_email_integration)
     print("\n" + "=" * 64)
     print("TEST SUMMARY:")
     all_ok = True
