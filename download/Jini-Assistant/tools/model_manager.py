@@ -19,6 +19,25 @@ try:
 except Exception:
     parse_offline_intent = lambda t: None
 
+def _load_env():
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for env_file in [
+        os.path.join(base_dir, ".env"),
+        os.path.join(os.path.dirname(base_dir), ".env"),
+    ]:
+        if os.path.exists(env_file):
+            try:
+                with open(env_file, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        for k in ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"]:
+                            if not os.environ.get(k) and line.startswith(f"{k}="):
+                                os.environ[k] = line.split("=", 1)[1].strip().strip('"').strip("'")
+            except Exception:
+                pass
+
+_load_env()
+
 class TaskType(str, Enum):
     LOCAL = "local"
     VISION = "vision"
