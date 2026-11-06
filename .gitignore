@@ -12,3 +12,6 @@ token_classroom.json
 .jini_ran_once
 __pycache__/
 *.pyc
+tts_cache/*.mp3
+download/Jini-Assistant/tts_cache/*.mp3
+download/Jini-Assistant/generated_reports/
