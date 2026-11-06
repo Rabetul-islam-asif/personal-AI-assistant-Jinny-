@@ -197,6 +197,22 @@ class ModelManager:
         messages = [{"role": "user", "content": prompt}]
         errors = []
 
+        # 0. Local deterministic instant resolution (0ms, 0 tokens)
+        if assigned_task == TaskType.LOCAL:
+            offline_intent = parse_offline_intent(prompt)
+            if offline_intent:
+                try:
+                    from tools.offline_intent_engine import execute_offline_intent
+                    reply = execute_offline_intent(offline_intent)
+                    return {
+                        "text": reply,
+                        "provider": "local_engine",
+                        "model": "OfflineIntentEngine",
+                        "status": "success",
+                    }
+                except Exception as e:
+                    errors.append(f"local execution failed: {e}")
+
         # 1. Preferred provider order based on task
         if assigned_task == TaskType.CHAT:
             providers = ["groq", "openrouter", "gemini"]
@@ -237,8 +253,9 @@ class ModelManager:
                     from google import genai
                     from google.genai import types as gtypes
                     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+                    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
                     resp = client.models.generate_content(
-                        model="gemini-2.5-flash",
+                        model=gemini_model,
                         contents=[prompt],
                         config=gtypes.GenerateContentConfig(
                             system_instruction=system_instruction,
@@ -249,11 +266,26 @@ class ModelManager:
                     return {
                         "text": text,
                         "provider": "gemini",
-                        "model": "gemini-2.5-flash",
+                        "model": gemini_model,
                         "status": "success",
                     }
                 except Exception as e:
                     errors.append(f"gemini failed: {e}")
+
+        # 2. Local deterministic fallback if prompt has an offline intent
+        offline_intent = parse_offline_intent(prompt)
+        if offline_intent:
+            try:
+                from tools.offline_intent_engine import execute_offline_intent
+                reply = execute_offline_intent(offline_intent)
+                return {
+                    "text": reply,
+                    "provider": "local_engine",
+                    "model": "OfflineIntentEngine",
+                    "status": "success",
+                }
+            except Exception as e:
+                errors.append(f"local fallback failed: {e}")
 
         return {
             "text": "",

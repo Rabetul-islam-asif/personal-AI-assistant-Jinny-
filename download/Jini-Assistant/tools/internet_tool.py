@@ -377,7 +377,7 @@ def lookup_wikipedia(topic: str, language: str = "bn") -> Dict[str, Any]:
     url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{encoded}"
 
     try:
-        resp = requests.get(url, headers=HEADERS, timeout=4)
+        resp = requests.get(url, headers=HEADERS, timeout=8)
         if resp.status_code == 200:
             data = resp.json()
             title = data.get("title", clean_top)
