@@ -1,0 +1,166 @@
+{
+  "university": "Stamford University Bangladesh",
+  "department": "Department of Computer Science and Engineering",
+  "semester": "Summer 2026 Semester",
+  "batch": "83B",
+  "courses": {
+    "0611CSE327": "Microprocessor & Microcontroller Embedded Systems (MMES)",
+    "0611CSE328": "MMES Sessional (MMES Sess.)",
+    "0413CSE339": "Instrumentation & Measurement (IOM)",
+    "0611CSE313": "Operating Systems (OS)",
+    "0611CSE314": "OS Sessional (OS Sess.)",
+    "0611CSE231": "Data Structures & Algorithms II (DS & Algo II)",
+    "0611CSE232": "DS & Algo II Sessional (DS & Algo II Sess.)",
+    "0223HUM311": "Engineering Ethics & Professional Practice (EEPP)",
+    "0541MATH327": "Numerical Methods (NM)"
+  },
+  "schedule": {
+    "Saturday": [
+      {
+        "code": "0611CSE327",
+        "name": "MMES",
+        "faculty": "PCK",
+        "room": "A/501",
+        "start": "08:00",
+        "end": "09:30",
+        "is_sessional": false
+      },
+      {
+        "code": "0413CSE339",
+        "name": "IOM",
+        "faculty": "RA",
+        "room": "A/501",
+        "start": "09:30",
+        "end": "11:00",
+        "is_sessional": false
+      },
+      {
+        "code": "0611CSE328",
+        "name": "MMES Sess.",
+        "faculty": "PCK",
+        "room": "A/DLD 4",
+        "start": "11:00",
+        "end": "14:00",
+        "is_sessional": true
+      },
+      {
+        "code": "0611CSE313",
+        "name": "OS",
+        "faculty": "NS",
+        "room": "A/501",
+        "start": "15:30",
+        "end": "17:00",
+        "is_sessional": false
+      }
+    ],
+    "Sunday": [
+      {
+        "code": "0611CSE314",
+        "name": "OS Sess.",
+        "faculty": "NS",
+        "room": "A/MCL D",
+        "start": "08:00",
+        "end": "11:00",
+        "is_sessional": true
+      },
+      {
+        "code": "0611CSE231",
+        "name": "DS & Algo II",
+        "faculty": "SU",
+        "room": "A/502",
+        "start": "11:00",
+        "end": "12:30",
+        "is_sessional": false
+      },
+      {
+        "code": "0223HUM311",
+        "name": "EEPP",
+        "faculty": "SU",
+        "room": "A/507",
+        "start": "14:00",
+        "end": "15:30",
+        "is_sessional": false
+      }
+    ],
+    "Monday": [
+      {
+        "code": "0541MATH327",
+        "name": "NM",
+        "faculty": "NAS",
+        "room": "A/501",
+        "start": "14:00",
+        "end": "15:30",
+        "is_sessional": false
+      },
+      {
+        "code": "0413CSE339",
+        "name": "IOM",
+        "faculty": "RA",
+        "room": "A/502",
+        "start": "15:30",
+        "end": "17:00",
+        "is_sessional": false
+      }
+    ],
+    "Tuesday": [
+      {
+        "code": "0611CSE231",
+        "name": "DS & Algo II",
+        "faculty": "SU",
+        "room": "A/502",
+        "start": "08:00",
+        "end": "09:30",
+        "is_sessional": false
+      },
+      {
+        "code": "0611CSE313",
+        "name": "OS",
+        "faculty": "NS",
+        "room": "A/507",
+        "start": "11:00",
+        "end": "12:30",
+        "is_sessional": false
+      },
+      {
+        "code": "0611CSE232",
+        "name": "DS & Algo II Sess.",
+        "faculty": "SU",
+        "room": "A/MCL B",
+        "start": "12:30",
+        "end": "15:30",
+        "is_sessional": true
+      }
+    ],
+    "Wednesday": [
+      {
+        "code": "0611CSE327",
+        "name": "MMES",
+        "faculty": "PCK",
+        "room": "A/MCL C",
+        "start": "11:00",
+        "end": "14:00",
+        "is_sessional": false
+      },
+      {
+        "code": "0541MATH327",
+        "name": "NM",
+        "faculty": "NAS",
+        "room": "A/501",
+        "start": "14:00",
+        "end": "15:30",
+        "is_sessional": false
+      },
+      {
+        "code": "0223HUM311",
+        "name": "EEPP",
+        "faculty": "SU",
+        "room": "A/501",
+        "start": "15:30",
+        "end": "17:00",
+        "is_sessional": false
+      }
+    ],
+    "Thursday": [],
+    "Friday": []
+  }
+}

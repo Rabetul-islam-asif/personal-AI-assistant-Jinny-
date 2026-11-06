@@ -233,6 +233,17 @@ def test_messenger_integration():
     except Exception as e:
         return False, f"Messenger tool error: {e}"
 
+# 13. Dynamic University Class Routine Tracker
+def test_routine_integration():
+    try:
+        from tools.routine_tool import tool_get_today_class_schedule, _routine_manager
+        res = tool_get_today_class_schedule(day="Saturday")
+        if not _routine_manager.is_configured():
+            return False, "Class routine data not found"
+        return True, f"Routine active for {_routine_manager.data.get('university', 'University')} (Batch: {_routine_manager.data.get('batch', '83B')}). Saturday classes: {res.get('class_count', 0)}"
+    except Exception as e:
+        return False, f"Routine tool error: {e}"
+
 def main():
     print("=" * 64)
     print("PROJECT JINI - FULL SUBSYSTEM TEST SUITE")
@@ -249,6 +260,7 @@ def main():
     check("10. Email Manager Tool Integration", test_email_integration)
     check("11. LinkedIn Tool Integration", test_linkedin_integration)
     check("12. Class Messenger Group Monitor", test_messenger_integration)
+    check("13. Dynamic University Class Routine Tracker", test_routine_integration)
     print("\n" + "=" * 64)
     print("TEST SUMMARY:")
     all_ok = True
