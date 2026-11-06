@@ -46,7 +46,7 @@ TTS_CACHE = os.path.join(BASE_DIR, "tts_cache")
 os.makedirs(TTS_CACHE, exist_ok=True)
 
 def _load_env_fallback():
-    keys_to_load = ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"]
+    keys_to_load = ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"]
     for env_file in [
         os.path.join(BASE_DIR, ".env"),
         os.path.join(os.path.dirname(BASE_DIR), ".env"),

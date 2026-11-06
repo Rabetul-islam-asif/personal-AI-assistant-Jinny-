@@ -34,7 +34,7 @@ def test_classify_task():
     assert classify_task("বাংলাদেশের বর্তমান অর্থনীতির অবস্থা কেমন?") == TaskType.GENERAL
 
 def test_model_manager_status():
-    with patch.dict("os.environ", {"GEMINI_API_KEY": "dummy_gemini", "GROQ_API_KEY": "dummy_groq"}):
+    with patch.dict("os.environ", {"GEMINI_API_KEY": "dummy_gemini", "GROQ_API_KEY": "dummy_groq"}, clear=True):
         mgr = ModelManager()
         assert mgr.is_gemini_available() is True
         assert mgr.is_groq_available() is True

@@ -30,7 +30,7 @@ def _load_env():
                 with open(env_file, "r", encoding="utf-8") as f:
                     for line in f:
                         line = line.strip()
-                        for k in ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"]:
+                        for k in ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"]:
                             if not os.environ.get(k) and line.startswith(f"{k}="):
                                 os.environ[k] = line.split("=", 1)[1].strip().strip('"').strip("'")
             except Exception:
@@ -94,6 +94,7 @@ class ModelManager:
     def __init__(self):
         self.groq_url = "https://api.groq.com/openai/v1/chat/completions"
         self.openrouter_url = "https://openrouter.ai/api/v1/chat/completions"
+        self.xai_url = "https://api.x.ai/v1/chat/completions"
 
     def is_gemini_available(self) -> bool:
         return bool(os.environ.get("GEMINI_API_KEY"))
@@ -103,6 +104,9 @@ class ModelManager:
 
     def is_openrouter_available(self) -> bool:
         return bool(os.environ.get("OPENROUTER_API_KEY"))
+
+    def is_xai_available(self) -> bool:
+        return bool(os.environ.get("XAI_API_KEY"))
 
     def get_status(self) -> Dict[str, Any]:
         """Returns the configuration status and capabilities of all models."""
@@ -122,8 +126,14 @@ class ModelManager:
             "openrouter": {
                 "configured": self.is_openrouter_available(),
                 "role": "Deep Academic Reasoning & CSE Lab Reports",
-                "models": ["deepseek/deepseek-r1:free", "meta-llama/llama-3.3-70b-instruct:free", "openrouter/free"],
+                "models": ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "openrouter/free"],
                 "free_tier": "200 req/day",
+            },
+            "xai": {
+                "configured": self.is_xai_available(),
+                "role": "xAI Grok Intelligence",
+                "models": ["grok-beta", "grok-2-latest"],
+                "free_tier": "Requires Team Credits / License",
             },
             "local_engine": {
                 "configured": True,
@@ -196,12 +206,49 @@ class ModelManager:
             "max_tokens": 1024,
         }
 
-        resp = requests.post(self.openrouter_url, headers=headers, json=data, timeout=8)
+        resp = requests.post(self.openrouter_url, headers=headers, json=data, timeout=12)
         if resp.status_code == 200:
             res_json = resp.json()
-            return res_json["choices"][0]["message"]["content"].strip()
+            msg = res_json["choices"][0]["message"]
+            content = msg.get("content") or msg.get("reasoning") or ""
+            return content.strip()
         else:
             raise RuntimeError(f"OpenRouter API Error {resp.status_code}: {resp.text}")
+
+    def query_xai(
+        self,
+        messages: List[Dict[str, str]],
+        model: str = "grok-beta",
+        system: Optional[str] = None,
+    ) -> str:
+        """Queries xAI Grok."""
+        key = os.environ.get("XAI_API_KEY")
+        if not key:
+            raise ValueError("XAI_API_KEY not configured in environment")
+
+        payload_msgs = []
+        if system:
+            payload_msgs.append({"role": "system", "content": system})
+        payload_msgs.extend(messages)
+
+        headers = {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        }
+        data = {
+            "model": model,
+            "messages": payload_msgs,
+            "temperature": 0.5,
+            "max_tokens": 1024,
+        }
+
+        resp = requests.post(self.xai_url, headers=headers, json=data, timeout=10)
+        if resp.status_code == 200:
+            res_json = resp.json()
+            msg = res_json["choices"][0]["message"]
+            return (msg.get("content") or "").strip()
+        else:
+            raise RuntimeError(f"xAI API Error {resp.status_code}: {resp.text}")
 
     def generate(
         self,
@@ -234,11 +281,11 @@ class ModelManager:
 
         # 1. Preferred provider order based on task
         if assigned_task == TaskType.CHAT:
-            providers = ["groq", "openrouter", "gemini"]
+            providers = ["groq", "xai", "openrouter", "gemini"]
         elif assigned_task == TaskType.ACADEMIC:
-            providers = ["openrouter", "groq", "gemini"]
+            providers = ["openrouter", "groq", "xai", "gemini"]
         else:
-            providers = ["groq", "openrouter", "gemini"]
+            providers = ["groq", "xai", "openrouter", "gemini"]
 
         for prov in providers:
             if prov == "groq" and self.is_groq_available():
@@ -253,19 +300,36 @@ class ModelManager:
                 except Exception as e:
                     errors.append(f"groq failed: {e}")
 
-            elif prov == "openrouter" and self.is_openrouter_available():
+            elif prov == "xai" and self.is_xai_available():
                 try:
-                    # Prefer deepseek-r1 for academic, openrouter/free for general
-                    m = "deepseek/deepseek-r1:free" if assigned_task == TaskType.ACADEMIC else "openrouter/free"
-                    text = self.query_openrouter(messages, model=m, system=system_instruction)
+                    text = self.query_xai(messages, model="grok-beta", system=system_instruction)
                     return {
                         "text": text,
-                        "provider": "openrouter",
-                        "model": m,
+                        "provider": "xai",
+                        "model": "grok-beta",
                         "status": "success",
                     }
                 except Exception as e:
-                    errors.append(f"openrouter failed: {e}")
+                    errors.append(f"xai grok failed: {e}")
+
+            elif prov == "openrouter" and self.is_openrouter_available():
+                candidate_models = (
+                    ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "openrouter/free"]
+                    if assigned_task == TaskType.ACADEMIC
+                    else ["openrouter/free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"]
+                )
+                for m in candidate_models:
+                    try:
+                        text = self.query_openrouter(messages, model=m, system=system_instruction)
+                        if text:
+                            return {
+                                "text": text,
+                                "provider": "openrouter",
+                                "model": m,
+                                "status": "success",
+                            }
+                    except Exception as e:
+                        errors.append(f"openrouter ({m}) failed: {e}")
 
             elif prov == "gemini" and self.is_gemini_available():
                 try:
@@ -329,6 +393,7 @@ def tool_get_model_status() -> Dict[str, Any]:
         f"আকা, বর্তমানে {active_count}টি এআই ইঞ্জিন যুক্ত আছে: "
         f"Gemini ({'সক্রিয়' if status['gemini']['configured'] else 'নিষ্ক্রিয়'}), "
         f"Groq ({'সক্রিয়' if status['groq']['configured'] else 'নিষ্ক্রিয়'}), "
+        f"xAI Grok ({'সক্রিয়' if status.get('xai', {}).get('configured') else 'নিষ্ক্রিয়'}), "
         f"OpenRouter ({'সক্রিয়' if status['openrouter']['configured'] else 'নিষ্ক্রিয়'}) "
         f"এবং লোকাল ইঞ্জিন সদা জাগ্রত।"
     )

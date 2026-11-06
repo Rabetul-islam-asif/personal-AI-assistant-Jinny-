@@ -17,8 +17,8 @@ def test_brain_offline_fast_path():
 
 def test_brain_quota_exhausted_classified():
     brain = Brain()
-    # General question that triggers genai_client, but API raises 429
-    with patch("jini_assistant.genai_client") as mock_client:
+    # General question that triggers genai_client, but API raises 429 and cloud failover is mocked out
+    with patch("jini_assistant.genai_client") as mock_client,          patch("jini_assistant.model_manager", None):
         mock_models = MagicMock()
         mock_client.return_value.models = mock_models
         mock_models.generate_content.side_effect = Exception("429 RESOURCE_EXHAUSTED: quota exceeded")
@@ -29,7 +29,7 @@ def test_brain_quota_exhausted_classified():
 
 def test_brain_network_error_classified():
     brain = Brain()
-    with patch("jini_assistant.genai_client") as mock_client:
+    with patch("jini_assistant.genai_client") as mock_client,          patch("jini_assistant.model_manager", None):
         mock_models = MagicMock()
         mock_client.return_value.models = mock_models
         mock_models.generate_content.side_effect = Exception("ConnectionError: Failed to connect to generativelanguage.googleapis.com")
