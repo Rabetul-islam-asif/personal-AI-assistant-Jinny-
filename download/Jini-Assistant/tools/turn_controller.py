@@ -8,6 +8,7 @@ import math
 import re
 import struct
 import threading
+import time
 from enum import Enum
 from typing import List, Optional
 
@@ -37,9 +38,7 @@ def split_sentences(text: str) -> List[str]:
     if not text:
         return []
 
-    # Clean redundant whitespaces
     raw = text.strip()
-    # Regex split while retaining delimiter or grouping
     pattern = r"([^।?!.\n]+[।?!.\n]+)"
     parts = re.findall(pattern, raw)
 
@@ -49,7 +48,6 @@ def split_sentences(text: str) -> List[str]:
         if cleaned:
             sentences.append(cleaned)
 
-    # If no delimiter matched or remainder exists
     remainder = re.sub(pattern, "", raw).strip()
     if remainder:
         sentences.append(remainder)
@@ -135,7 +133,81 @@ class TurnController:
                     self.accumulated_speech_ms = 0.0
                     return True
             else:
-                # Decay speech accumulation on silence
                 self.accumulated_speech_ms = max(0.0, self.accumulated_speech_ms - duration_ms * 0.5)
 
             return False
+
+
+class BargeInListener:
+    """
+    Listens on the microphone during TALKING state in a lightweight daemon thread.
+    If sustained speech energy is detected, it triggers TurnController.trigger_barge_in().
+    """
+    def __init__(self, turn_controller: TurnController, sample_rate: int = 16000, chunk_size: int = 512):
+        self.tc = turn_controller
+        self.sample_rate = sample_rate
+        self.chunk_size = chunk_size
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._pyaudio = None
+        self._stream = None
+
+    def start(self):
+        """Starts background monitor thread."""
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="BargeInMonitor")
+        self._thread.start()
+
+    def stop(self):
+        """Stops background monitor thread."""
+        self._stop_event.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=1.0)
+        self._cleanup()
+
+    def _cleanup(self):
+        if self._stream:
+            try:
+                self._stream.stop_stream()
+                self._stream.close()
+            except Exception:
+                pass
+            self._stream = None
+        if self._pyaudio:
+            try:
+                self._pyaudio.terminate()
+            except Exception:
+                pass
+            self._pyaudio = None
+
+    def _run(self):
+        try:
+            import pyaudio
+        except ImportError:
+            return
+
+        try:
+            self._pyaudio = pyaudio.PyAudio()
+            self._stream = self._pyaudio.open(
+                format=pyaudio.paInt16,
+                channels=1,
+                rate=self.sample_rate,
+                input=True,
+                frames_per_buffer=self.chunk_size,
+            )
+            chunk_duration_ms = (self.chunk_size / self.sample_rate) * 1000.0
+
+            while not self._stop_event.is_set():
+                if self.tc.state == TurnState.TALKING:
+                    try:
+                        data = self._stream.read(self.chunk_size, exception_on_overflow=False)
+                        if data:
+                            self.tc.process_audio_chunk(data, duration_ms=chunk_duration_ms)
+                    except Exception:
+                        time.sleep(0.02)
+                else:
+                    time.sleep(0.02)
+        except Exception:
+            pass
+        finally:
+            self._cleanup()
