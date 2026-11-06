@@ -359,6 +359,8 @@ SYSTEM_PROMPT = (
     "When asked to create, draft, or share LinkedIn posts, use the LinkedIn tools. "
     "Draft posts professionally with appropriate formatting and hashtags. "
     "Publishing to LinkedIn is confirmed by the harness before execution; always ensure the user is happy with the text first. "
+    "When asked about class updates, group chats, or Messenger notices, use the Messenger tools. "
+    "Filter out casual chatter and clearly report only important academic notices — schedule changes, exams, deadlines, and meeting links — in warm Bengali. "
     "For anything not about the PC, just answer briefly and kindly."
 )
 
@@ -505,6 +507,15 @@ except Exception:
     tool_publish_linkedin_post = None
     tool_get_linkedin_status = None
 
+try:
+    from tools.messenger_tool import (
+        tool_get_class_messenger_updates,
+        tool_summarize_messenger_announcements,
+    )
+except Exception:
+    tool_get_class_messenger_updates = None
+    tool_summarize_messenger_announcements = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -519,6 +530,8 @@ if tool_read_unread_emails:
     TOOL_FUNCTIONS.extend([tool_read_unread_emails, tool_search_emails, tool_send_email])
 if tool_draft_linkedin_post:
     TOOL_FUNCTIONS.extend([tool_draft_linkedin_post, tool_publish_linkedin_post, tool_get_linkedin_status])
+if tool_get_class_messenger_updates:
+    TOOL_FUNCTIONS.extend([tool_get_class_messenger_updates, tool_summarize_messenger_announcements])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix
