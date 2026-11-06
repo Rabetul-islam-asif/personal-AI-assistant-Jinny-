@@ -356,6 +356,9 @@ SYSTEM_PROMPT = (
     "When asked about emails, use the email tools to check unread emails, search inbox, or compose new ones. "
     "When reporting unread emails, state the sender and subject clearly in conversational Bengali. "
     "Sending emails is confirmed by the harness before execution; always ensure the recipient and subject are clear. "
+    "When asked to create, draft, or share LinkedIn posts, use the LinkedIn tools. "
+    "Draft posts professionally with appropriate formatting and hashtags. "
+    "Publishing to LinkedIn is confirmed by the harness before execution; always ensure the user is happy with the text first. "
     "For anything not about the PC, just answer briefly and kindly."
 )
 
@@ -491,6 +494,17 @@ except Exception:
     tool_search_emails = None
     tool_send_email = None
 
+try:
+    from tools.linkedin_tool import (
+        tool_draft_linkedin_post,
+        tool_publish_linkedin_post,
+        tool_get_linkedin_status,
+    )
+except Exception:
+    tool_draft_linkedin_post = None
+    tool_publish_linkedin_post = None
+    tool_get_linkedin_status = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -503,13 +517,15 @@ if tool_check_classroom_deadlines:
     TOOL_FUNCTIONS.extend([tool_check_classroom_deadlines, tool_get_classroom_announcements])
 if tool_read_unread_emails:
     TOOL_FUNCTIONS.extend([tool_read_unread_emails, tool_search_emails, tool_send_email])
+if tool_draft_linkedin_post:
+    TOOL_FUNCTIONS.extend([tool_draft_linkedin_post, tool_publish_linkedin_post, tool_get_linkedin_status])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix
 for fn in TOOL_FUNCTIONS:
     if fn.__name__.startswith("tool_"):
         TOOLS[fn.__name__[5:]] = fn
-CONFIRMED_ACTIONS = ("shutdown", "restart", "sleep", "lock", "shell", "send_email", "tool_send_email")
+CONFIRMED_ACTIONS = ("shutdown", "restart", "sleep", "lock", "shell", "send_email", "tool_send_email", "publish_linkedin_post", "tool_publish_linkedin_post")
 
 _client = None
 
