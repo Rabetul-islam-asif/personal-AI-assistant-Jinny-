@@ -284,6 +284,34 @@ def test_scheduler_integration():
     except Exception as e:
         return False, f"Scheduler error: {e}"
 
+def test_internet_integration():
+    try:
+        from tools.internet_tool import (
+            tool_get_weather,
+            tool_get_live_news,
+            tool_search_web,
+            tool_lookup_wikipedia,
+        )
+        w_res = tool_get_weather("Dhaka")
+        if w_res.get("status") != "success":
+            return False, f"Weather query failed: {w_res}"
+
+        n_res = tool_get_live_news("tech", count=2)
+        if n_res.get("status") != "success":
+            return False, f"Tech news query failed: {n_res}"
+
+        s_res = tool_search_web("python", max_results=2)
+        if s_res.get("status") not in ("success", "empty"):
+            return False, f"Web search failed: {s_res}"
+
+        wk_res = tool_lookup_wikipedia("Computer science", language="en")
+        if wk_res.get("status") != "success":
+            return False, f"Wikipedia lookup failed: {wk_res}"
+
+        return True, f"Internet Intelligence active. Dhaka temp: {w_res.get('temperature')}°C, Tech articles: {len(n_res.get('articles', []))}, Web search OK"
+    except Exception as e:
+        return False, f"Internet tool error: {e}"
+
 def main():
     print("=" * 64)
     print("PROJECT JINI - FULL SUBSYSTEM TEST SUITE")
@@ -304,6 +332,7 @@ def main():
     check("14. Telegram Mobile Bridge", test_telegram_integration)
     check("15. Stamford CSE Lab Report Generator", test_lab_report_integration)
     check("16. Proactive Departure Sentinel & Scheduler", test_scheduler_integration)
+    check("17. Internet Intelligence Hub (Weather, News, Search)", test_internet_integration)
     print("\n" + "=" * 64)
     print("TEST SUMMARY:")
     all_ok = True
