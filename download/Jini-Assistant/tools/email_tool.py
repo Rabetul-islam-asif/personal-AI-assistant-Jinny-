@@ -206,6 +206,7 @@ def tool_search_emails(query: str, limit: int = 3) -> dict:
         return {"done": False, "error": str(e)}
 
 
-def tool_send_email(to_address: str, subject: str, body: str) -> dict:
+def tool_send_email(to_address: str = "", subject: str = "", body: str = "", **kwargs) -> dict:
     """Send an email to a recipient. This action is confirmed before transmitting."""
-    return _email_manager.send_email(to_address=to_address, subject=subject, body=body)
+    recipient = to_address or kwargs.get("to", "")
+    return _email_manager.send_email(to_address=recipient, subject=subject, body=body)
