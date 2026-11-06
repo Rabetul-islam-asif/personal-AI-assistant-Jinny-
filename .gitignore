@@ -8,5 +8,7 @@ download/Jini-Assistant/credentials_classroom.json
 download/Jini-Assistant/token_classroom.json
 credentials_classroom.json
 token_classroom.json
+*.jini_ran_once
+.jini_ran_once
 __pycache__/
 *.pyc
