@@ -46,24 +46,22 @@ TTS_CACHE = os.path.join(BASE_DIR, "tts_cache")
 os.makedirs(TTS_CACHE, exist_ok=True)
 
 def _load_env_fallback():
-    if not os.environ.get("GEMINI_API_KEY"):
-        for env_file in [
-            os.path.join(BASE_DIR, ".env"),
-            os.path.join(os.path.dirname(BASE_DIR), ".env"),
-            os.path.join(os.path.dirname(os.path.dirname(BASE_DIR)), ".env")
-        ]:
-            if os.path.exists(env_file):
-                try:
-                    with open(env_file, "r", encoding="utf-8") as f:
-                        for line in f:
-                            line = line.strip()
-                            if line.startswith("GEMINI_API_KEY="):
-                                os.environ["GEMINI_API_KEY"] = line.split("=", 1)[1].strip().strip('"').strip("'")
-                                break
-                except Exception:
-                    pass
-            if os.environ.get("GEMINI_API_KEY"):
-                break
+    keys_to_load = ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"]
+    for env_file in [
+        os.path.join(BASE_DIR, ".env"),
+        os.path.join(os.path.dirname(BASE_DIR), ".env"),
+        os.path.join(os.path.dirname(os.path.dirname(BASE_DIR)), ".env")
+    ]:
+        if os.path.exists(env_file):
+            try:
+                with open(env_file, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        for k in keys_to_load:
+                            if not os.environ.get(k) and line.startswith(f"{k}="):
+                                os.environ[k] = line.split("=", 1)[1].strip().strip('"').strip("'")
+            except Exception:
+                pass
 
 _load_env_fallback()
 
@@ -612,6 +610,21 @@ except Exception:
     execute_offline_intent = None
     classify_model_error = None
 
+try:
+    from tools.model_manager import (
+        ModelManager,
+        TaskType,
+        classify_task,
+        tool_get_model_status,
+    )
+    model_manager = ModelManager()
+except Exception:
+    ModelManager = None
+    TaskType = None
+    classify_task = None
+    tool_get_model_status = None
+    model_manager = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -640,6 +653,8 @@ if tool_set_voice_reminder:
     TOOL_FUNCTIONS.extend([tool_set_voice_reminder, tool_get_active_reminders, tool_check_upcoming_departure_alerts])
 if tool_get_weather:
     TOOL_FUNCTIONS.extend([tool_get_weather, tool_get_live_news, tool_search_web, tool_lookup_wikipedia])
+if tool_get_model_status:
+    TOOL_FUNCTIONS.append(tool_get_model_status)
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix
@@ -690,6 +705,19 @@ class Brain:
             self._remember(text, reply)
             return reply
 
+        # Task-specialized multi-model routing (Groq for Chat, OpenRouter DeepSeek for Academic)
+        task = classify_task(text) if classify_task else None
+        if model_manager and task in (getattr(TaskType, "CHAT", None), getattr(TaskType, "ACADEMIC", None)):
+            if (task == getattr(TaskType, "CHAT", None) and (model_manager.is_groq_available() or model_manager.is_openrouter_available())) or                (task == getattr(TaskType, "ACADEMIC", None) and (model_manager.is_openrouter_available() or model_manager.is_groq_available())):
+                try:
+                    res = model_manager.generate(text, task=task, system_instruction=SYSTEM_PROMPT)
+                    if res and res.get("status") == "success" and res.get("text"):
+                        reply = res["text"]
+                        self._remember(text, reply)
+                        return reply
+                except Exception as me:
+                    log(f"specialized model execution failed, falling back to gemini: {me}")
+
         contents = list(self.history)
         contents.append(gtypes.Content(role="user", parts=[gtypes.Part(text=text)]))
         for _ in range(5):                       # bounded tool loop
@@ -704,6 +732,15 @@ class Brain:
                         automatic_function_calling=disable_afc()))
             except Exception as e:
                 log(f"brain cloud call failed: {e.__class__.__name__}: {e}")
+                if model_manager and (model_manager.is_groq_available() or model_manager.is_openrouter_available()):
+                    try:
+                        res = model_manager.generate(text, system_instruction=SYSTEM_PROMPT)
+                        if res and res.get("status") == "success" and res.get("text"):
+                            reply = res["text"]
+                            self._remember(text, reply)
+                            return reply
+                    except Exception as fe:
+                        log(f"secondary cloud failover failed: {fe}")
                 if intent:
                     return execute_offline_intent(intent)
                 if classify_model_error:
