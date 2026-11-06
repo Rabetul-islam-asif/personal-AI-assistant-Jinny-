@@ -601,6 +601,17 @@ except Exception:
     BargeInListener = None
     split_sentences = None
 
+try:
+    from tools.offline_intent_engine import (
+        parse_offline_intent,
+        execute_offline_intent,
+        classify_model_error,
+    )
+except Exception:
+    parse_offline_intent = None
+    execute_offline_intent = None
+    classify_model_error = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -672,17 +683,33 @@ class Brain:
         self.history = deque(maxlen=CONFIG["history_turns"] * 2)
 
     def ask(self, text, speak, listen_once):
+        # Fast-path 0ms offline deterministic intent resolution (no cloud tokens wasted)
+        intent = parse_offline_intent(text) if parse_offline_intent else None
+        if intent:
+            reply = execute_offline_intent(intent) if execute_offline_intent else "হুকুম তামিল করেছি আকা!"
+            self._remember(text, reply)
+            return reply
+
         contents = list(self.history)
         contents.append(gtypes.Content(role="user", parts=[gtypes.Part(text=text)]))
         for _ in range(5):                       # bounded tool loop
-            resp = genai_client().models.generate_content(
-                model=CONFIG["model"],
-                contents=contents,
-                config=gtypes.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    tools=TOOL_FUNCTIONS,
-                    temperature=0.4,
-                    automatic_function_calling=disable_afc()))
+            try:
+                resp = genai_client().models.generate_content(
+                    model=CONFIG["model"],
+                    contents=contents,
+                    config=gtypes.GenerateContentConfig(
+                        system_instruction=SYSTEM_PROMPT,
+                        tools=TOOL_FUNCTIONS,
+                        temperature=0.4,
+                        automatic_function_calling=disable_afc()))
+            except Exception as e:
+                log(f"brain cloud call failed: {e.__class__.__name__}: {e}")
+                if intent:
+                    return execute_offline_intent(intent)
+                if classify_model_error:
+                    return classify_model_error(e)
+                raise
+
             cand = resp.candidates[0] if resp.candidates else None
             parts = cand.content.parts if cand and cand.content else []
             calls = [p.function_call for p in parts if p.function_call]
@@ -975,7 +1002,12 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
                 perf.stop()
                 continue
             if brain is None:
-                speak(L["sorry"])
+                intent = parse_offline_intent(text) if parse_offline_intent else None
+                if intent:
+                    reply = execute_offline_intent(intent)
+                else:
+                    reply = "আকা, ক্লাউড এআই ব্রেন সংযোগ নেই, তবে লোকাল পিসি ও ক্লাস রুটিনের মতো অফলাইন কমান্ড আমি চালাতে পারছি!"
+                speak(reply)
                 continue
             perf.lap("stt")
             overlay.set_state("thinking", L["thinking_hint"])
@@ -983,7 +1015,13 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
                 reply = brain.ask(text, speak, listen_once)
             except Exception as e:
                 log(f"brain error: {e.__class__.__name__}: {e}")
-                reply = L["sorry"]
+                intent = parse_offline_intent(text) if parse_offline_intent else None
+                if intent:
+                    reply = execute_offline_intent(intent)
+                elif classify_model_error:
+                    reply = classify_model_error(e)
+                else:
+                    reply = L["sorry"]
             perf.lap("brain")
             speak(reply or L["not_understood"])
             perf.lap("speak")
