@@ -1,0 +1,37 @@
+# Project Jini — pinned dependencies (plan 4.4 step 5: a reinstall in six
+# months must not break the overlay). Python 3.10–3.12 on Windows recommended.
+#
+#   python -m venv .venv
+#   .venv\Scripts\activate
+#   pip install -r requirements.txt
+#
+# GEMINI_API_KEY must be set once, outside this file:
+#   setx GEMINI_API_KEY "your key"
+
+pywebview==5.4
+edge-tts==7.3.1
+SpeechRecognition==3.16.1
+PyAudio==0.2.14
+pygame==2.6.1
+google-genai==1.21.1
+pyautogui==0.9.54
+pywhatkit==5.4
+AppOpener==1.7
+psutil==7.2.2
+keyboard==0.13.5
+pystray==0.19.5
+Pillow==11.3.0
+
+# ---- local wake word (Phase 2, strongly recommended) ----------------------
+# openWakeWord pulls tflite-runtime, which has no Windows wheels. Install it
+# without dependencies, plus what it actually needs on Windows:
+#
+#   pip install openwakeword==0.6.0 --no-deps
+#   pip install onnxruntime scikit-learn scipy
+#   python -m openwakeword.utils.download_models     # first-run model download
+#
+# Without openwakeword, Jini falls back to the slower cloud wake loop.
+
+# ---- asset pipeline only (tools/build_assets.py, already ran; needed only
+#      to rebuild the clips from assets/genie.mp4) ---------------------------
+# numpy>=1.26  scipy  pillow  +  ffmpeg on PATH (winget install Gyan.FFmpeg)

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<!--
+  Project Jini — the six-layer overlay (Optimized Build Plan, gap 1 fix).
+  One muted video element per state, stacked pixel-identically and switched
+  with a CSS opacity crossfade. No seeking, no timeupdate loops, no jank:
+  the browser loops the idle clip natively and the GPU blends the fades.
+
+  Python drives this page with:  window.evaluate_js("setState('state', 'subtitle')")
+  States: summon idle listening thinking talking dismiss
+-->
+<title>Jini</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; background: transparent; overflow: hidden;
+    font-family: "Nirmala UI", "Noto Sans Bengali", "Vrinda", sans-serif;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  #root { position: absolute; inset: 0; }
+  #root.ghost video.state { opacity: 0 !important; }   /* dismissed: all layers off */
+
+  /* drag handle for frameless pywebview windows */
+  .pywebview-drag-range {
+    position: absolute; top: 0; left: 0; right: 0; height: 26px;
+  }
+
+  #stage { position: absolute; top: 4px; left: 4px; right: 4px; bottom: 74px; }
+
+  video.state {
+    position: absolute; opacity: 0; pointer-events: none;
+    transition: opacity 250ms ease;                 /* the whole crossfade */
+    will-change: opacity; transform: translateZ(0); /* GPU composited */
+  }
+
+  /* ---- auras: pre-blurred gradients animated by opacity only (cheap) ---- */
+  .aura {
+    position: absolute; left: 50%; top: 4%;
+    width: 94%; height: 92%; border-radius: 50%;
+    opacity: 0; transition: opacity 320ms ease;
+    pointer-events: none; transform: translateX(-50%) translateZ(0);
+  }
+  #aura-listen { background: radial-gradient(closest-side,
+      rgba(56,120,255,.42), rgba(56,120,255,.18) 55%, transparent 75%); }
+  #aura-think  { background: radial-gradient(closest-side,
+      rgba(178,88,255,.40), rgba(120,60,255,.16) 55%, transparent 75%);
+    animation: pulseMagic 1.6s ease-in-out infinite; }
+  #aura-talk   { background: radial-gradient(closest-side,
+      rgba(0,190,230,.32), rgba(0,190,230,.10) 55%, transparent 75%); }
+  #aura-summon { background: radial-gradient(closest-side,
+      rgba(190,225,255,.65), rgba(140,190,255,.25) 55%, transparent 78%); }
+  @keyframes pulseMagic { 0%,100% {opacity:.45} 50% {opacity:.95} }
+
+  /* ---- speech bubble (Bengali subtitle) ---- */
+  #bubble {
+    position: absolute; left: 50%; bottom: 10px;
+    transform: translateX(-50%) translateY(6px);
+    max-width: 92%; min-width: 90px; text-align: center;
+    padding: 9px 15px; border-radius: 15px;
+    color: #eaf4ff; font-size: 15.5px; line-height: 1.45;
+    background: rgba(18,28,48,.78);
+    border: 1px solid rgba(120,170,255,.28);
+    box-shadow: 0 4px 14px rgba(0,20,60,.35);
+    opacity: 0; transition: opacity 200ms ease, transform 200ms ease;
+    pointer-events: none;
+  }
+  #bubble.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+  <div id="root" class="ghost">
+    <div class="pywebview-drag-range"></div>
+    <div id="stage">
+      <div id="aura-summon" class="aura"></div>
+      <div id="aura-listen"  class="aura"></div>
+      <div id="aura-think"   class="aura"></div>
+      <div id="aura-talk"    class="aura"></div>
+      <video id="v-summon"     class="state" src="assets/summon.webm"     muted playsinline preload="auto"></video>
+      <video id="v-idle"       class="state" src="assets/idle.webm"       muted playsinline preload="auto" loop></video>
+      <video id="v-listening"  class="state" src="assets/listening.webm"  muted playsinline preload="auto" loop></video>
+      <video id="v-thinking"   class="state" src="assets/magic.webm"      muted playsinline preload="auto" loop></video>
+      <video id="v-talking"    class="state" src="assets/talking.webm"    muted playsinline preload="auto" loop></video>
+      <video id="v-dismiss"    class="state" src="assets/dismiss.webm"    muted playsinline preload="auto"></video>
+    </div>
+    <div id="bubble"></div>
+  </div>
+
+<script>
+"use strict";
+const STATE_IDS   = { summon:"v-summon", idle:"v-idle", listening:"v-listening",
+                      thinking:"v-thinking", talking:"v-talking", dismiss:"v-dismiss" };
+const AURAS       = { summon:"aura-summon", listening:"aura-listen",
+                      thinking:"aura-think", talking:"aura-talk" };
+const ONE_SHOT    = { summon:"idle", dismiss:null };   // what to do on 'ended'
+const FADE_MS     = 260;
+const root        = document.getElementById("root");
+const bubble      = document.getElementById("bubble");
+const vids        = {}; for (const s in STATE_IDS) vids[s] = document.getElementById(STATE_IDS[s]);
+const auras       = {}; for (const a in AURAS) auras[a] = document.getElementById(AURAS[a]);
+let current       = null;
+let bubbleTimer   = null;
+const pauseTimers = {};
+const ready        = {};
+
+/* ---------- geometry: stack all layers pixel-identically ---------- */
+function fitLayers() {
+  const stage = document.getElementById("stage");
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const meta = vids.summon;
+  const vw = meta.videoWidth || 640, vh = meta.videoHeight || 363;
+  const scale = Math.min(sw / vw, sh / vh);
+  const w = Math.round(vw * scale), h = Math.round(vh * scale);
+  const x = Math.round((sw - w) / 2), y = Math.round((sh - h) / 2);
+  for (const s in vids) {
+    const v = vids[s];
+    v.style.left = x + "px"; v.style.top = y + "px";
+    v.style.width = w + "px"; v.style.height = h + "px";
+  }
+}
+
+/* ---------- the state machine ---------- */
+function setAura(state) {
+  for (const a in auras) auras[a].style.opacity = "0";
+  const id = AURAS[state];
+  if (id) auras[state].style.opacity = state === "summon" ? "0.9" : "1";
+}
+
+function fadeOut(name) {
+  const v = vids[name];
+  v.style.opacity = "0";
+  clearTimeout(pauseTimers[name]);
+  pauseTimers[name] = setTimeout(() => {
+    if (current !== name) { v.pause(); }
+  }, FADE_MS);
+}
+
+function setState(state, subtitle) {
+  if (!vids[state]) { console.warn("unknown state", state); return; }
+  if (state !== "dismiss") root.classList.remove("ghost");
+
+  if (current && current !== state) fadeOut(current);
+  const v = vids[state];
+  if (current !== state) {
+    if (!(state === "idle" || state === "listening" || state === "thinking" || state === "talking")) {
+      v.currentTime = 0;                       // one-shots always restart
+    }
+    const p = v.play();
+    if (p && p.catch) p.catch(() => {});
+  }
+  v.style.opacity = "1";
+  current = state;
+  setAura(state);
+  setBubble(subtitle);
+}
+
+function setBubble(text) {
+  clearTimeout(bubbleTimer);
+  if (text === undefined || text === null) return;    // keep current text
+  if (text === "") { bubble.classList.remove("show"); return; }
+  bubble.textContent = text;
+  bubble.classList.add("show");
+  if (text.length > 6) bubbleTimer = setTimeout(() => {   // long text lingers
+    if (current !== "talking") bubble.classList.remove("show");
+  }, 900 + text.length * 55);
+}
+
+function dismiss() { root.classList.add("ghost"); }
+
+/* one-shot chains: summon -> idle, dismiss -> hidden */
+vids.summon.addEventListener("ended",  () => { if (current === "summon") setState("idle"); });
+vids.dismiss.addEventListener("ended", () => { if (current === "dismiss") dismiss(); });
+
+/* ---------- prewarm: decode every layer once so first switch is instant ---------- */
+function prewarm() {
+  for (const s in vids) {
+    const v = vids[s];
+    if (v.readyState >= 2) { ready[s] = true; continue; }
+    v.addEventListener("loadeddata", () => {
+      ready[s] = true;
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+      requestAnimationFrame(() => { v.pause(); v.style.opacity = "0"; });
+    }, { once: true });
+    if (v.readyState >= 3) v.dispatchEvent(new Event("loadeddata"));
+  }
+}
+
+window.addEventListener("resize", fitLayers);
+vids.summon.addEventListener("loadedmetadata", fitLayers);
+
+/* boot: layers stay ghosted until the brain summons Jini */
+if (window.JINI_BOOT_VISIBLE) setState("idle");
+prewarm();
+
+/* test/debug bridge (also used by tools/test_overlay.js) */
+window.jini = {
+  get state() { return current; },
+  setState, setBubble, dismiss, prewarm, fitLayers,
+  layers: vids, ready: () => Object.assign({}, ready), ghost: () => root.classList.contains("ghost")
+};
+console.log("[jini] overlay ready");
+</script>
+</body>
+</html>
