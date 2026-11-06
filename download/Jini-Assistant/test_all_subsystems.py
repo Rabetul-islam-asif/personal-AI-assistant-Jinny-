@@ -407,6 +407,43 @@ def test_multi_model_orchestrator():
     except Exception as e:
         return False, f"Multi-Model Orchestrator error: {e}"
 
+def test_self_healing_subsystem():
+    try:
+        from tools.self_healing_engine import (
+            SelfHealingEngine,
+            tool_run_system_self_diagnostic,
+            tool_heal_model_registry,
+        )
+
+        engine = SelfHealingEngine()
+        # 1. Verify dynamic model registry loaded
+        active_or = engine.get_active_model("openrouter", "academic")
+        if not active_or:
+            return False, "Active OpenRouter model not found in registry"
+
+        active_groq = engine.get_active_model("groq", "chat")
+        if not active_groq:
+            return False, "Active Groq model not found in registry"
+
+        # 2. Verify cache pruner function
+        cache_stat = engine.prune_tts_cache(max_size_mb=500)
+        if cache_stat.get("status") != "ok":
+            return False, f"TTS cache pruner failed: {cache_stat}"
+
+        # 3. Verify PC vitals
+        vitals = engine.check_pc_vitals()
+        if "cpu_percent" not in vitals or "ram_percent" not in vitals:
+            return False, f"PC vitals check failed: {vitals}"
+
+        # 4. Verify system self-diagnostic tool
+        diag = tool_run_system_self_diagnostic()
+        if diag.get("status") != "success" or "summary_bn" not in diag:
+            return False, f"System self-diagnostic tool failed: {diag}"
+
+        return True, f"Self-Healing Engine active: Live model registry ({active_or[:22]}...), PC vitals (RAM: {vitals['ram_percent']}%), audio cache guardian operational."
+    except Exception as e:
+        return False, f"Self-healing error: {e}"
+
 def main():
     print("=" * 64)
     print("PROJECT JINI - FULL SUBSYSTEM TEST SUITE")
@@ -431,6 +468,7 @@ def main():
     check("18. Human-Like Turn-Taking & Instant Barge-In", test_turn_taking_and_barge_in)
     check("19. Resilient Brain & Offline Intent Fallback", test_resilient_fallback_engine)
     check("20. Multi-Model Intelligent Orchestrator", test_multi_model_orchestrator)
+    check("21. Autonomous Self-Healing & Dynamic Model Discovery Engine", test_self_healing_subsystem)
     print("\n" + "=" * 64)
     print("TEST SUMMARY:")
     all_ok = True

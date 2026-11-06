@@ -379,6 +379,8 @@ SYSTEM_PROMPT = (
     "use tool_get_live_news to fetch live curated headlines and deliver them with enthusiasm. "
     "When asked to search the web for any information or recent topic ('ইন্টারনেটে খোঁজো', 'search online for...'), "
     "use tool_search_web or tool_lookup_wikipedia. "
+    "When asked about AI models, health checks, or self-healing ('সেলফ টেস্ট করো', 'সিস্টেম ডায়াগনস্টিক করো', 'মডেল ফিক্স করো', 'মডেলের অবস্থা কী'), "
+    "use tool_run_system_self_diagnostic, tool_heal_model_registry, or tool_get_model_status. "
     "For general chit-chat, respond with boundless affection, humor, and loyalty to your master."
 )
 
@@ -616,6 +618,8 @@ try:
         TaskType,
         classify_task,
         tool_get_model_status,
+        tool_run_system_self_diagnostic,
+        tool_heal_model_registry,
     )
     model_manager = ModelManager()
 except Exception:
@@ -623,6 +627,8 @@ except Exception:
     TaskType = None
     classify_task = None
     tool_get_model_status = None
+    tool_run_system_self_diagnostic = None
+    tool_heal_model_registry = None
     model_manager = None
 
 
@@ -655,6 +661,8 @@ if tool_get_weather:
     TOOL_FUNCTIONS.extend([tool_get_weather, tool_get_live_news, tool_search_web, tool_lookup_wikipedia])
 if tool_get_model_status:
     TOOL_FUNCTIONS.append(tool_get_model_status)
+if tool_run_system_self_diagnostic:
+    TOOL_FUNCTIONS.extend([tool_run_system_self_diagnostic, tool_heal_model_registry])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix

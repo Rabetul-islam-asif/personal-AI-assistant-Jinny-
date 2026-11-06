@@ -1,0 +1,32 @@
+{
+  "openrouter": {
+    "academic": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "general": "openrouter/free",
+    "fallback_candidates": [
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "nvidia/nemotron-3.5-super-vl:free",
+      "nvidia/nemotron-3.5-lightning:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "google/gemma-4-31b-it:free"
+    ],
+    "last_healed": "2026-11-06T17:24:31.866502+00:00"
+  },
+  "groq": {
+    "chat": "openai/gpt-oss-120b",
+    "academic": "openai/gpt-oss-120b",
+    "fallback_candidates": [
+      "allam-2-7b",
+      "openai/gpt-oss-120b",
+      "canopylabs/orpheus-v1-english",
+      "qwen/qwen3.8-27b",
+      "openai/gpt-oss-20b"
+    ],
+    "last_healed": "2026-11-06T17:24:31.552829+00:00"
+  },
+  "gemini": {
+    "vision": "gemini-3.5-flash",
+    "fallback": "gemini-2.5-flash",
+    "last_healed": null
+  }
+}

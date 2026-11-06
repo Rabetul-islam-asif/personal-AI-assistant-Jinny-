@@ -85,6 +85,8 @@ class ProactiveScheduler:
                 try:
                     h, m = map(int, start_str.split(":"))
                     class_time = now.replace(hour=h, minute=m, second=0, microsecond=0)
+                    if class_time < now - timedelta(hours=6):
+                        class_time += timedelta(days=1)
                     diff_minutes = (class_time - now).total_seconds() / 60.0
 
                     # If between 35 and 55 minutes remaining (approx 45 minutes before class)
