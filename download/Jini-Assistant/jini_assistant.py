@@ -359,6 +359,10 @@ SYSTEM_PROMPT = (
     "When asked about class group chats or Messenger notices, use messenger tools to filter out chatter and report only critical notices with enthusiasm. "
     "When asked to notify the master's phone or Telegram, use tool_send_telegram_message. "
     "When asked to control the PC (apps, volume, power, screen vision), use the provided tools with magical flair instead of describing how. Destructive commands are confirmed by the harness before execution. "
+    "When asked to write, format, or generate a lab report or cover page ('ল্যাব রিপোর্ট বানিয়ে দাও', 'lab report cover page', 'generate lab report'), "
+    "use tool_generate_lab_report to create complete, ready-to-print Stamford University CSE lab reports in Word (.docx) and Markdown (.md). "
+    "When asked to set a reminder or alarm ('আমাকে ৫টায় মনে করিয়ে দাও', 'set reminder for 17:00'), "
+    "use tool_set_voice_reminder to schedule timely voice and mobile alerts for your master. "
     "For general chit-chat, respond with boundless affection, humor, and loyalty to your master."
 )
 
@@ -537,6 +541,22 @@ except Exception:
     tool_send_telegram_message = None
     tool_get_telegram_status = None
 
+try:
+    from tools.lab_report_tool import tool_generate_lab_report
+except Exception:
+    tool_generate_lab_report = None
+
+try:
+    from tools.proactive_scheduler import (
+        tool_set_voice_reminder,
+        tool_get_active_reminders,
+        tool_check_upcoming_departure_alerts,
+    )
+except Exception:
+    tool_set_voice_reminder = None
+    tool_get_active_reminders = None
+    tool_check_upcoming_departure_alerts = None
+
 
 TOOL_FUNCTIONS = [
     tool_play_youtube_video,
@@ -559,6 +579,10 @@ if tool_get_today_class_schedule:
     TOOL_FUNCTIONS.extend([tool_get_today_class_schedule, tool_check_class_changes])
 if tool_send_telegram_message:
     TOOL_FUNCTIONS.extend([tool_send_telegram_message, tool_get_telegram_status])
+if tool_generate_lab_report:
+    TOOL_FUNCTIONS.append(tool_generate_lab_report)
+if tool_set_voice_reminder:
+    TOOL_FUNCTIONS.extend([tool_set_voice_reminder, tool_get_active_reminders, tool_check_upcoming_departure_alerts])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 # also map without 'tool_' prefix

@@ -258,6 +258,32 @@ def test_telegram_integration():
     except Exception as e:
         return False, f"Telegram Bridge error: {e}"
 
+# 15. Stamford CSE Lab Report Generator
+def test_lab_report_integration():
+    try:
+        from tools.lab_report_tool import tool_generate_lab_report
+        res = tool_generate_lab_report(
+            course="0611CSE314",
+            experiment_title="Verification Test Experiment",
+            code="// Verification test code",
+        )
+        if not res.get("done") or not os.path.exists(res.get("docx_path")):
+            return False, f"Failed to generate lab report docx: {res}"
+        return True, f"Lab report generator active. Generated Word doc: '{os.path.basename(res.get('docx_path'))}'"
+    except Exception as e:
+        return False, f"Lab report tool error: {e}"
+
+# 16. Proactive Departure Sentinel & Scheduler
+def test_scheduler_integration():
+    try:
+        from tools.proactive_scheduler import tool_check_upcoming_departure_alerts
+        res = tool_check_upcoming_departure_alerts()
+        if not res.get("done"):
+            return False, f"Scheduler check failed: {res}"
+        return True, f"Proactive scheduler active. Upcoming departure alerts: {len(res.get('alerts', []))}"
+    except Exception as e:
+        return False, f"Scheduler error: {e}"
+
 def main():
     print("=" * 64)
     print("PROJECT JINI - FULL SUBSYSTEM TEST SUITE")
@@ -276,6 +302,8 @@ def main():
     check("12. Class Messenger Group Monitor", test_messenger_integration)
     check("13. Dynamic University Class Routine Tracker", test_routine_integration)
     check("14. Telegram Mobile Bridge", test_telegram_integration)
+    check("15. Stamford CSE Lab Report Generator", test_lab_report_integration)
+    check("16. Proactive Departure Sentinel & Scheduler", test_scheduler_integration)
     print("\n" + "=" * 64)
     print("TEST SUMMARY:")
     all_ok = True
