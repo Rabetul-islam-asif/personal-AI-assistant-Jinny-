@@ -244,6 +244,17 @@ def test_routine_integration():
     except Exception as e:
         return False, f"Routine tool error: {e}"
 
+# 14. Telegram Mobile Bridge
+def test_telegram_integration():
+    try:
+        from tools.telegram_bridge import tool_get_telegram_status, _telegram_bridge
+        status = tool_get_telegram_status()
+        if not _telegram_bridge.is_configured():
+            return True, "Telegram Bridge installed & responsive (unconfigured mode: prompts user to run setup_telegram.py)"
+        return True, f"Telegram Bridge active. Connected chat: {status.get('chat_id')}"
+    except Exception as e:
+        return False, f"Telegram Bridge error: {e}"
+
 def main():
     print("=" * 64)
     print("PROJECT JINI - FULL SUBSYSTEM TEST SUITE")
@@ -261,6 +272,7 @@ def main():
     check("11. LinkedIn Tool Integration", test_linkedin_integration)
     check("12. Class Messenger Group Monitor", test_messenger_integration)
     check("13. Dynamic University Class Routine Tracker", test_routine_integration)
+    check("14. Telegram Mobile Bridge", test_telegram_integration)
     print("\n" + "=" * 64)
     print("TEST SUMMARY:")
     all_ok = True
