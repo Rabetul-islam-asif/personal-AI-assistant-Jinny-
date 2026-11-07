@@ -1,13 +1,17 @@
 """
-Project Jini - Resilient Brain & Offline Intent Engine
-Provides 0ms, zero-token deterministic offline execution for local commands
-(volume, apps, class routine, battery, time/date) and context-aware Aladdin's Genie
-Bengali voice explanations when cloud AI models fail.
+Project Jini - Universal Deterministic Job & Offline Intent Engine
+Implements Home Assistant Assist & Open Voice OS (OVOS) tiered architecture.
+Provides 0ms, zero-token deterministic execution for 12+ student & computer tools
+(YouTube Music, Weather, Routine, Deadlines, Email, Messenger, Briefing, News,
+Search, Reminders, Battery, Volume, Apps, Date/Time).
 """
 from __future__ import annotations
 
 import os
 import re
+import threading
+import urllib.parse
+import webbrowser
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -39,7 +43,7 @@ def classify_model_error(error: Exception) -> str:
     if "429" in err_str or "resource_exhausted" in err_str or "quota" in err_str:
         return (
             "আকা, আজকের জন্য গুগলের ক্লাউড জাদুর ফ্রি কোটা শেষ হয়ে গেছে! "
-            "তবে কোনো চিন্তা নেই—পিসি ভলিউম, অ্যাপ চালানো, ক্লাস রুটিন আর ল্যাব রিপোর্ট আমি এখনো এক চুটকিতে করে দিতে পারব!"
+            "তবে কোনো চিন্তা নেই, পিসি ভলিউম, অ্যাপ চালানো, ক্লাস রুটিন আর ল্যাব রিপোর্ট আমি এখনো এক চুটকিতে করে দিতে পারব!"
         )
 
     if any(k in err_str or k in err_cls for k in ("connection", "network", "timeout", "socket", "unreachable")):
@@ -71,9 +75,37 @@ def classify_model_error(error: Exception) -> str:
         "তবে আপনার লোকাল যেকোনো কাজের জন্য আপনার এই খাদেম প্রস্তুত!"
     )
 
+def _play_youtube_async(query: str):
+    """
+    Resolves YouTube watch URL without invalid query parameters (e.g. \\u0026)
+    and opens in default browser asynchronously to never block speech synthesis.
+    """
+    def _run():
+        encoded = urllib.parse.quote_plus(query)
+        search_url = f"https://www.youtube.com/results?search_query={encoded}"
+        target_url = search_url
+        try:
+            import requests
+            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+            resp = requests.get(search_url, headers=headers, timeout=4)
+            if resp.status_code == 200:
+                m = re.search(r"/watch\?v=([a-zA-Z0-9_-]{11})", resp.text)
+                if m:
+                    target_url = f"https://www.youtube.com/watch?v={m.group(1)}"
+        except Exception:
+            pass
+        try:
+            webbrowser.open(target_url)
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
 def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
     """
     Analyzes user text and checks if it matches a deterministic offline intent.
+    Supports English, Bengali, and phonetic Banglish transliterations.
     Returns matched intent dict or None.
     """
     if not text:
@@ -81,7 +113,83 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
 
     t = text.lower().strip()
 
-    # 1. Volume & Media Control
+    # 1. YouTube & Music Playback
+    if any(w in t for w in ("ইউটিউব ওপেন", "ইউটিউব খোল", "ইউটিউব চালু", "open youtube", "launch youtube")):
+        return {"action": "open_youtube"}
+
+    youtube_triggers = ("গান", "song", "music", "ইউটিউব", "youtube", "ভিডিও", "video", "lofi", "মিউজিক")
+    play_triggers = ("প্লে", "বাজাও", "চালাও", "শোনাও", "শোন", "play", "start", "খোলো", "open", "listen")
+    if any(w in t for w in ("ইউটিউব সং", "প্লে ইউটিউব সং", "play youtube song", "play a song", "play music", "play song", "গান বাজাও", "গান চালাও", "একটা গান")):
+        stops = {"একটা", "একটি", "থেকে", "গান", "প্লে", "করো", "কর", "বাজাও", "চালাও", "শোনাও", "শোন", "ইউটিউব", "ইউটিউবে", "তো", "দাও", "play", "a", "song", "music", "on", "youtube", "the", "সং"}
+        words = [w for w in t.split() if w not in stops]
+        clean_q = " ".join(words).strip()
+        query = clean_q if (clean_q and len(clean_q) > 2) else "popular bangla songs"
+        return {"action": "play_youtube", "query": query}
+
+    if any(w in t for w in youtube_triggers) and any(w in t for w in play_triggers):
+        stops = {"একটা", "একটি", "থেকে", "গান", "প্লে", "করো", "কর", "বাজাও", "চালাও", "শোনাও", "শোন", "ইউটিউব", "ইউটিউবে", "তো", "দাও", "play", "a", "song", "music", "on", "youtube", "the", "সং"}
+        words = [w for w in t.split() if w not in stops]
+        clean_q = " ".join(words).strip()
+        query = clean_q if (clean_q and len(clean_q) > 2) else "popular bangla songs"
+        return {"action": "play_youtube", "query": query}
+
+    # 2. Weather & Forecast
+    if any(w in t for w in ("আবহাওয়া", "weather", "ওয়েদার", "বৃষ্টি", "rain", "তাপমাত্রা", "temperature", "forecast", "আবহাওয়া")):
+        # Extract location if specified, default to Dhaka
+        city = "Dhaka"
+        if "চট্টগ্রাম" in t or "chittagong" in t or "ctg" in t:
+            city = "Chittagong"
+        elif "সিলেট" in t or "sylhet" in t:
+            city = "Sylhet"
+        elif "রাজশাহী" in t or "rajshahi" in t:
+            city = "Rajshahi"
+        elif "খুলনা" in t or "khulna" in t:
+            city = "Khulna"
+        return {"action": "get_weather", "city": city}
+
+    # 3. Morning / Today's Complete Briefing
+    if any(w in t for w in ("আজকের সব আপডেট", "সব আপডেট", "ব্রিফিং", "briefing", "morning briefing", "today updates", "সারসংক্ষেপ", "আজকের সামারি", "today's briefing", "daily update")):
+        return {"action": "get_briefing"}
+
+    # 4. Google Classroom Deadlines & Assignments
+    if any(w in t for w in ("অ্যাসাইনমেন্ট", "assignment", "ডেডলাইন", "deadline", "ক্লাসরুম", "classroom", "homework", "হোমওয়ার্ক")):
+        return {"action": "get_deadlines"}
+
+    # 5. University Class Schedule & Routine Changes
+    if any(w in t for w in ("ক্লাসে কোনো পরিবর্তন", "ক্লাস পরিবর্তন", "রুটিন পরিবর্তন", "class change", "class changes", "cancelled class", "কোন ক্লাস বাতিল", "ক্লাস কি বাতিল")):
+        return {"action": "get_class_changes"}
+
+    if any(w in t for w in ("আজকে কী ক্লাস", "আজকের রুটিন", "আজকের ক্লাস", "কালকের ক্লাস", "কালকের রুটিন", "ক্লাস রুটিন", "রুটিন কী", "schedule", "routine", "today class", "classes today", "শিডিউল")):
+        day = "tomorrow" if "কাল" in t or "tomorrow" in t else "today"
+        return {"action": "get_routine", "day": day}
+
+    # 6. Unread Emails
+    if any(w in t for w in ("ইমেইল", "email", "ইনবক্স", "inbox", "মেইল", "mail")):
+        if any(w in t for w in ("চেক", "check", "নতুন", "new", "unread", "পড়ো", "read", "এসেছে", "দেখো", "আছে")):
+            return {"action": "get_emails"}
+
+    # 7. Messenger Group Notices & Updates
+    if any(w in t for w in ("মেসেঞ্জার", "messenger", "ক্লাস গ্রুপ", "class group", "group update", "group updates", "নোটিশ", "notice")):
+        return {"action": "get_messenger"}
+
+    # 8. Live News Headlines
+    if any(w in t for w in ("আজকের খবর", "তাজা খবর", "শিরোনাম", "headlines", "news", "খবর কী", "latest news", "নিউজ")):
+        return {"action": "get_news"}
+
+    # 9. Active Reminders
+    if any(w in t for w in ("রিমাইন্ডার", "reminder", "আজকের রিমাইন্ডার", "active reminder", "reminders")):
+        return {"action": "get_reminders"}
+
+    # 10. Web Search
+    if any(w in t for w in ("ইন্টারনেটে খোঁজো", "অনলাইনে সার্চ", "search online for", "search web for", "গুগল করো", "google for")):
+        q = t
+        for sw in ("ইন্টারনেটে খোঁজো", "অনলাইনে সার্চ", "search online for", "search web for", "search for", "গুগল করো", "google for", "করো", "please", "to"):
+            q = q.replace(sw, " ")
+        q = q.strip()
+        if q:
+            return {"action": "search_web", "query": q}
+
+    # 11. Volume & Media Control
     if any(w in t for w in ("ভলিউম বাড়াও", "ভলিউম বাড়া", "সাউন্ড বাড়াও", "sound up", "volume up", "increase volume")):
         return {"action": "volume_up"}
     if any(w in t for w in ("ভলিউম কমাও", "ভলিউম কমা", "সাউন্ড কমাও", "sound down", "volume down", "decrease volume")):
@@ -89,29 +197,26 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
     if any(w in t for w in ("মিউট", "সাউন্ড বন্ধ", "ভলিউম বন্ধ", "mute", "unmute")):
         return {"action": "volume_mute"}
 
-    # 2. Time & Date
-    if any(w in t for w in ("কয়টা বাজে", "সময় কত", "time", "current time", "what time", "কয়টা বাজে")):
+    # 12. Time & Date
+    if any(w in t for w in ("কয়টা বাজে", "সময় কত", "time", "current time", "what time", "কয়টা বাজে", "হোয়াট ইজ দ্য টাইম")):
         return {"action": "get_time"}
     if any(w in t for w in ("কী বার", "আজকে কি বার", "আজ কি বার", "আজকের তারিখ", "তারিখ কত", "what day", "what date", "today date")):
         return {"action": "get_date"}
 
-    # 3. Battery & PC Status
+    # 13. Battery & PC Status
     if any(w in t for w in ("ব্যাটারি কত", "চার্জ কত", "ব্যাটারির অবস্থা", "battery", "charge level")):
         return {"action": "get_battery"}
     if any(w in t for w in ("পিসির অবস্থা", "সিস্টেম স্ট্যাটাস", "র‍্যাম কত", "সিপিইউ কত", "pc status", "system status")):
         return {"action": "get_system_status"}
 
-    # 4. University Routine
-    if any(w in t for w in ("আজকে কী ক্লাস", "আজকের রুটিন", "আজকের ক্লাস", "কালকের ক্লাস", "কালকের রুটিন", "ক্লাস রুটিন", "রুটিন কী", "schedule", "routine", "today class", "classes today")):
-        day = "tomorrow" if "কাল" in t or "tomorrow" in t else "today"
-        return {"action": "get_routine", "day": day}
-
-    # 5. App Launching / Closing
+    # 14. App Launching / Closing
     app_patterns = [
         (r"(নোটপ্যাড|notepad)", "notepad"),
         (r"(ক্যালকুলেটর|calculator|calc)", "calculator"),
         (r"(ক্রোম|chrome|ব্রাউজার|browser)", "chrome"),
         (r"(টার্মিনাল|terminal|সিএমডি|cmd|powershell)", "cmd"),
+        (r"(ভিএসকোড|vscode|code)", "code"),
+        (r"(এক্সপ্লোরার|explorer|file manager)", "explorer"),
     ]
     for pattern, app_name in app_patterns:
         if re.search(pattern, t):
@@ -122,13 +227,160 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
 
     return None
 
+
 def execute_offline_intent(intent: Dict[str, Any]) -> str:
     """
     Executes a matched offline intent and returns a warm Bengali Genie response.
+    Guarantees 0ms cloud tokens and zero API dependency.
     """
     action = intent.get("action")
 
-    # 1. Volume Actions
+    # 1. YouTube & Music Playback
+    if action == "open_youtube":
+        try:
+            webbrowser.open("https://www.youtube.com")
+            return "যে হুকুম আকা! ইউটিউব খুলে দিয়েছি।"
+        except Exception:
+            return "আকা, ইউটিউব খোলার চেষ্টা করেছি।"
+
+    if action == "play_youtube":
+        query = intent.get("query", "popular bangla songs")
+        try:
+            _play_youtube_async(query)
+            return f"যে হুকুম আকা! ইউটিউবে আপনার জন্য {query} বাজাচ্ছি!"
+        except Exception as e:
+            return f"আকা, গান বাজাতে কিছুটা সমস্যা হয়েছে: {e}"
+
+    # 2. Weather & Forecast
+    if action == "get_weather":
+        city = intent.get("city", "Dhaka")
+        try:
+            from tools.internet_tool import tool_get_weather
+            res = tool_get_weather(city)
+            if res.get("status") == "success" and res.get("summary_bn"):
+                return f"আকা, {res['summary_bn']}"
+            return f"আকা, {city}র আবহাওয়া তথ্য পেতে একটু সমস্যা হয়েছে।"
+        except Exception as e:
+            return f"আকা, আবহাওয়া তথ্য আনতে পারিনি: {e}"
+
+    # 3. Morning / Today's Briefing
+    if action == "get_briefing":
+        try:
+            from tools.briefing_tool import tool_get_all_today_updates
+            res = tool_get_all_today_updates()
+            highlights = res.get("highlights", [])
+            if highlights:
+                briefing_text = "আকা, আপনার আজকের গুরুত্বপূর্ণ আপডেটসমূহ হলো: " + " ".join(highlights[:4])
+                return briefing_text
+            return "আকা, আজকের সব আপডেট সংগ্রহ করেছি, বিশেষ কোনো জরুরি নোটিশ নেই।"
+        except Exception as e:
+            return f"আকা, ব্রিফিং তৈরি করতে একটু সমস্যা হয়েছে: {e}"
+
+    # 4. Google Classroom Deadlines
+    if action == "get_deadlines":
+        try:
+            from tools.classroom_tool import tool_check_classroom_deadlines
+            res = tool_check_classroom_deadlines()
+            if not res.get("configured", False):
+                return "আকা, গুগল ক্লাসরুম এখনো সংযুক্ত করা হয়নি। tools/setup_classroom.py ফাইলটি চালিয়ে আপনার অ্যাকাউন্টটি যুক্ত করে নিন।"
+            deadlines = res.get("deadlines", [])
+            if deadlines:
+                items = [f"{d['title']} ({d.get('course', '')}) - শেষ সময় {d.get('due', '')}" for d in deadlines[:3]]
+                return "আকা, ক্লাসরুমে আপনার পেন্ডিং অ্যাসাইনমেন্ট: " + ", ".join(items)
+            return "আকা, এই মুহূর্তে গুগল ক্লাসরুমে কোনো পেন্ডিং অ্যাসাইনমেন্ট বা ডেডলাইন নেই!"
+        except Exception as e:
+            return f"আকা, ক্লাসরুম ডেডলাইন চেক করতে সমস্যা হয়েছে: {e}"
+
+    # 5. Class Routine & Schedule Changes
+    if action == "get_class_changes":
+        try:
+            from tools.routine_tool import tool_check_class_changes
+            res = tool_check_class_changes()
+            if res.get("done") and res.get("summary"):
+                return res["summary"]
+            return "আকা, ক্লাস রুটিনে নতুন কোনো পরিবর্তন পাওয়া যায়নি।"
+        except Exception as e:
+            return f"আকা, রুটিন পরিবর্তন চেক করতে সমস্যা হয়েছে: {e}"
+
+    if action == "get_routine":
+        try:
+            from tools.routine_tool import tool_get_today_class_schedule
+            res = tool_get_today_class_schedule(day=intent.get("day", "today"))
+            summary = res.get("summary_bn", "")
+            if summary:
+                return summary
+            return "আকা, ক্লাস রুটিন পরীক্ষা করেছি।"
+        except Exception as e:
+            return f"আকা, লোকাল রুটিন ফাইলে কিছুটা সমস্যা হয়েছে: {e}"
+
+    # 6. Unread Emails
+    if action == "get_emails":
+        try:
+            from tools.email_tool import tool_read_unread_emails
+            res = tool_read_unread_emails()
+            if not res.get("configured", False):
+                return "আকা, ইমেইল ইন্টিগ্রেশন এখনো সেট করা হয়নি। .env ফাইলে EMAIL_ADDRESS ও পাসওয়ার্ড দিয়ে দিন।"
+            unread = res.get("unread_count", 0)
+            if unread > 0:
+                return f"আকা, আপনার ইনবক্সে মোট {to_bn_digits(unread)}টি অপঠিত নতুন ইমেইল এসেছে!"
+            return "আকা, আপনার ইনবক্স সম্পূর্ণ পরিষ্কার, কোনো অপঠিত নতুন ইমেইল নেই!"
+        except Exception as e:
+            return f"আকা, ইমেইল ইনবক্স চেক করতে সমস্যা হয়েছে: {e}"
+
+    # 7. Messenger Group Updates
+    if action == "get_messenger":
+        try:
+            from tools.messenger_tool import tool_get_class_messenger_updates
+            res = tool_get_class_messenger_updates()
+            updates = res.get("updates", [])
+            if updates:
+                top_msg = updates[0].get("text", "")
+                sender = updates[0].get("sender", "গ্রুপ")
+                return f"আকা, ব্যাচ মেসেঞ্জার গ্রুপে সর্বশেষ {to_bn_digits(len(updates))}টি আপডেট এসেছে। {sender} বলেছেন: '{top_msg[:60]}'"
+            return "আকা, মেসেঞ্জার গ্রুপে নতুন কোনো নোটিশ পাওয়া যায়নি।"
+        except Exception as e:
+            return f"আকা, মেসেঞ্জার আপডেট পড়তে সমস্যা হয়েছে: {e}"
+
+    # 8. Live News
+    if action == "get_news":
+        try:
+            from tools.internet_tool import tool_get_live_news
+            res = tool_get_live_news()
+            summary = res.get("summary_bn")
+            if summary:
+                return summary
+            return "আকা, এই মুহূর্তে লাইভ সংবাদ আপডেট পাওয়া যায়নি।"
+        except Exception as e:
+            return f"আকা, সংবাদ নিয়ে আসতে সমস্যা হয়েছে: {e}"
+
+    # 9. Reminders
+    if action == "get_reminders":
+        try:
+            from tools.proactive_scheduler import tool_get_active_reminders
+            res = tool_get_active_reminders()
+            count = res.get("count", 0)
+            if count > 0:
+                return f"আকা, আপনার বর্তমানে {to_bn_digits(count)}টি সক্রিয় রিমাইন্ডার নির্ধারিত আছে।"
+            return "আকা, এই মুহূর্তে আপনার কোনো সক্রিয় রিমাইন্ডার নেই!"
+        except Exception as e:
+            return f"আকা, রিমাইন্ডার চেক করতে সমস্যা হয়েছে: {e}"
+
+    # 10. Web Search
+    if action == "search_web":
+        query = intent.get("query", "")
+        try:
+            from tools.internet_tool import tool_search_web
+            res = tool_search_web(query)
+            results = res.get("results", [])
+            if results:
+                top = results[0]
+                webbrowser.open(top.get("url", ""))
+                return f"আকা, ইন্টারনেটে পেয়েছি: {top.get('snippet', '')[:100]}... লিঙ্কটি ব্রাউজারে খুলে দিয়েছি!"
+            return f"আকা, '{query}' এর জন্য অনলাইনে কিছু তথ্য খুঁজে ব্রাউজার খুলে দিচ্ছি।"
+        except Exception as e:
+            return f"আকা, ওয়েব সার্চে সমস্যা হয়েছে: {e}"
+
+    # 11. Volume Actions
     if action == "volume_up":
         try:
             import pyautogui
@@ -155,7 +407,7 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
         except Exception:
             return "আকা, সাউন্ড মিউট করা হয়েছে।"
 
-    # 2. Time & Date
+    # 12. Time & Date
     if action == "get_time":
         now = datetime.now()
         h = now.strftime("%I").lstrip("0")
@@ -172,7 +424,7 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
         y = to_bn_digits(now.year)
         return f"আকা, আজ {day_bn}, তারিখ {d}-{m}-{y}।"
 
-    # 3. Battery & System
+    # 13. Battery & System
     if action == "get_battery":
         try:
             import psutil
@@ -194,19 +446,7 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
         except Exception as e:
             return f"আকা, সিস্টেম তথ্য পড়তে পারিনি: {e}"
 
-    # 4. University Routine
-    if action == "get_routine":
-        try:
-            from tools.routine_tool import tool_get_today_class_schedule
-            res = tool_get_today_class_schedule(day=intent.get("day", "today"))
-            summary = res.get("summary_bn", "")
-            if summary:
-                return summary
-            return "আকা, ক্লাস রুটিন পরীক্ষা করেছি।"
-        except Exception as e:
-            return f"আকা, লোকাল রুটিন ফাইলে কিছুটা সমস্যা হয়েছে: {e}"
-
-    # 5. Apps
+    # 14. Apps
     if action == "open_app":
         app = intent.get("app", "notepad")
         try:

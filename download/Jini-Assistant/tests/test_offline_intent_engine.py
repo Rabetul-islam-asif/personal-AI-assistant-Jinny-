@@ -76,8 +76,8 @@ def test_parse_offline_intent_unmatched():
     intent = parse_offline_intent("বাংলাদেশের রাজধানী কোথায়?")
     assert intent is None
 
-    intent_tech = parse_offline_intent("আজকের টেক নিউজ কী?")
-    assert intent_tech is None
+    intent_general = parse_offline_intent("মহাকাশে কতটি গ্রহ আছে?")
+    assert intent_general is None
 
 def test_execute_offline_intent():
     intent_time = {"action": "get_time"}

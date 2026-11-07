@@ -353,7 +353,7 @@ class ModelManager:
                     else ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" if assigned_task == TaskType.ACADEMIC else "openrouter/free")
                 )
                 extra_candidates = self_healing_engine.get_fallback_candidates("openrouter") if self_healing_engine else ["openrouter/free"]
-                candidate_models = list(dict.fromkeys([primary_m, "openrouter/free", *extra_candidates]))
+                candidate_models = list(dict.fromkeys(["deepseek/deepseek-chat", primary_m, "google/gemini-2.0-flash-001", "openrouter/free", *extra_candidates]))
                 for m in candidate_models:
                     try:
                         text = self.query_openrouter(messages, model=m, system=system_instruction)

@@ -40,6 +40,24 @@ import threading
 import time
 from collections import deque
 
+_SINGLE_INSTANCE_MUTEX = None
+if sys.platform == "win32" and "pytest" not in sys.modules and "PYTEST_CURRENT_TEST" not in os.environ and not any("pytest" in arg for arg in sys.argv):
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("project.jini.ai.assistant.v2")
+        kernel32 = ctypes.windll.kernel32
+        _SINGLE_INSTANCE_MUTEX = kernel32.CreateMutexW(None, False, "ProjectJini_SingleInstance_Mutex")
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, "Jini")
+            if hwnd:
+                user32.ShowWindow(hwnd, 9)
+                user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)
+                user32.SetForegroundWindow(hwnd)
+            sys.exit(0)
+    except Exception:
+        pass
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(BASE_DIR, "assets")
 TTS_CACHE = os.path.join(BASE_DIR, "tts_cache")
@@ -69,10 +87,12 @@ _load_env_fallback()
 CONFIG = {
     "voice": "bn-BD-PradeepNeural",   # the character's voice (unchanged from V1)
     "rate": "+4%",
-    "model": "gemini-3.5-flash",
+    "model": "gemini-flash-latest",
     "window": {"w": 470, "h": 620, "margin": 36},
-    "visible_at_boot": False,         # genie stays ghosted until summoned
-    "boot_hint": True,                # proof-of-life: summon + hint at boot, then ghost
+    "compact_window": {"w": 86, "h": 86, "margin": 36},
+    "default_mode": "expanded",        # "compact" (Siri Orb) | "expanded" (Full Genie)
+    "visible_at_boot": True,          # Always visible: Siri Orb in standby
+    "boot_hint": True,
     "hotkey": "ctrl+alt+j",
     "wake_mode": "auto",              # auto | local | cloud
     "custom_wake_model": os.path.join(BASE_DIR, "models", "hey_jini.onnx"),
@@ -202,7 +222,10 @@ class TTSEngine:
 
     def synth(self, text):
         """Cached-or-fresh mp3 path, or None when unreachable (offline)."""
-        if not self.ok:
+        if not self.ok or not text:
+            return None
+        text = text.replace("—", ", ").replace("–", ", ").strip()
+        if not any(c.isalnum() for c in text):
             return None
         path = self._path(text)
         if os.path.exists(path) and os.path.getsize(path) > 400:
@@ -273,7 +296,8 @@ class CloudWake:
         self.mic_lock = mic_lock
         self.session_active = session_active
         self.pattern = re.compile(
-            r"^\s*(hey|hei|hi|ei|oi|ok|এই|হেই|আরে)?\s*(jini|jinni|genie|জিনি)\b")
+            r"(hey|hei|hi|hello|ei|oi|ok|এই|হেই|আরে|ওহে)?\s*(jini|jinni|genie|gini|jeanie|jeni|jenny|জিনি|জিন্নি|জিন)\b|\b(জিনি|জিন্নি|genie|jini)\b",
+            re.IGNORECASE)
 
     def wait(self, stop_event=None):
         log("wake: cloud fallback active — say 'Hey Jini' clearly")
@@ -318,9 +342,14 @@ class LocalWake:
                 "is dropped into models/")
 
     def wait(self, stop_event=None):
-        import pyaudio
-        audio = pyaudio.PyAudio()
-        stream = audio.open(format=pyaudio.paInt16, channels=1, rate=16000,
+        try:
+            import speech_recognition as sr
+            pa_mod = sr.Microphone.get_pyaudio()
+            audio = pa_mod.PyAudio()
+        except Exception:
+            import pyaudio
+            audio = pyaudio.PyAudio()
+        stream = audio.open(format=1, channels=1, rate=16000,
                             input=True, frames_per_buffer=1280)
         try:
             while not (stop_event and stop_event.is_set()):
@@ -330,9 +359,11 @@ class LocalWake:
                     log(f"wake detected locally: {self.label}")
                     return
         finally:
-            stream.stop_stream()
-            stream.close()
-            audio.terminate()
+            try:
+                stream.stop_stream()
+                stream.close()
+            except Exception:
+                pass
 
 
 def build_wake(rec, mic, mic_lock=None, session_active=None):
@@ -388,9 +419,9 @@ SYSTEM_PROMPT = (
 def tool_play_youtube_video(query: str) -> dict:
     """Play a video or song on YouTube. Use for music, songs, videos, trailers."""
     try:
-        import pywhatkit
-        pywhatkit.playonyt(query)
-    except ImportError:                     # optional package: browser still works
+        from tools.offline_intent_engine import _play_youtube_async
+        _play_youtube_async(query)
+    except Exception:
         import urllib.parse
         import webbrowser
         webbrowser.open("https://www.youtube.com/results?search_query="
@@ -594,12 +625,16 @@ try:
         TurnState,
         BargeInListener,
         split_sentences,
+        is_backchannel,
+        is_incomplete_thought,
     )
 except Exception:
     TurnController = None
     TurnState = None
     BargeInListener = None
     split_sentences = None
+    is_backchannel = lambda x: False
+    is_incomplete_thought = lambda x: False
 
 try:
     from tools.offline_intent_engine import (
@@ -677,7 +712,13 @@ _client = None
 def genai_client():
     global _client
     if _client is None:
-        _client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        try:
+            _client = genai.Client(
+                api_key=os.environ["GEMINI_API_KEY"],
+                http_options=gtypes.HttpOptions(timeout=12000)
+            )
+        except Exception:
+            _client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     return _client
 
 
@@ -801,7 +842,15 @@ class Brain:
 
 # ================================================================== recognition
 def transcribe(rec, audio):
-    """Gemini audio (bn+en+banglish) -> bn-BD Google -> en-IN Google (gap 4)."""
+    """Google bn-BD (fast, free, 0 token quota) -> Gemini audio -> Google en-IN."""
+    for lang in ("bn-BD", "en-IN"):
+        try:
+            return rec.recognize_google(audio, language=lang), f"google-{lang}"
+        except sr.UnknownValueError:
+            continue
+        except Exception as e:
+            log(f"google stt ({lang}) failed: {e.__class__.__name__}")
+
     if brain_available():
         try:
             wav = audio.get_wav_data()
@@ -817,13 +866,7 @@ def transcribe(rec, audio):
                 return text, "gemini"
         except Exception as e:
             log(f"gemini stt failed: {e.__class__.__name__}")
-    for lang in ("bn-BD", "en-IN"):
-        try:
-            return rec.recognize_google(audio, language=lang), f"google-{lang}"
-        except sr.UnknownValueError:
-            continue
-        except Exception as e:
-            log(f"google stt ({lang}) failed: {e.__class__.__name__}")
+
     return None, None
 
 
@@ -834,17 +877,35 @@ def is_exit(text):
 
 # ================================================================== overlay bridge
 class Overlay:
-    def __init__(self, window):
+    def __init__(self, window, bridge=None):
         self.win = window
+        self.bridge = bridge
 
     def set_state(self, state, subtitle=None):
         if self.win is None:
             return
         try:
             sub = json.dumps(subtitle if subtitle is not None else "", ensure_ascii=False)
-            self.win.evaluate_js(f"setState({json.dumps(state)}, {sub})")
+            self.win.evaluate_js(f"window.jini.setState({json.dumps(state)}, {sub})")
         except Exception as e:
             log(f"overlay set_state failed: {e.__class__.__name__}")
+
+    def to_expanded(self, trigger_summon=True):
+        if self.win is None:
+            return
+        try:
+            arg = "true" if trigger_summon else "false"
+            self.win.evaluate_js(f"window.jini.toExpanded({arg})")
+        except Exception as e:
+            log(f"overlay to_expanded failed: {e.__class__.__name__}")
+
+    def to_compact(self):
+        if self.win is None:
+            return
+        try:
+            self.win.evaluate_js("window.jini.toCompact()")
+        except Exception as e:
+            log(f"overlay to_compact failed: {e.__class__.__name__}")
 
 
 def speak_line(text, overlay, voice_out, engine, end_state="idle", turn_controller=None):
@@ -860,6 +921,8 @@ def speak_line(text, overlay, voice_out, engine, end_state="idle", turn_controll
     interrupted = False
 
     for sentence in sentences:
+        if not any(c.isalnum() for c in sentence):
+            continue
         if turn_controller is not None and turn_controller.is_interrupted():
             interrupted = True
             break
@@ -906,22 +969,33 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
     rec = sr.Recognizer() if sr is not None else None
     if rec:
         rec.dynamic_energy_threshold = True
-        rec.pause_threshold = 0.45  # Adaptive endpointing: natural 450ms human conversational pause
+        rec.pause_threshold = 0.8
+        rec.non_speaking_duration = 0.4  # Satisfies assert pause_threshold >= non_speaking_duration >= 0
 
     tc = TurnController() if TurnController else None
     barge_in_mon = BargeInListener(tc) if (BargeInListener and tc) else None
-    if barge_in_mon:
-        barge_in_mon.start()
     mic = None
     mic_lock = threading.Lock()
-    try:
-        mic = sr.Microphone()
-        with mic_lock:
-            with mic as source:
-                rec.adjust_for_ambient_noise(source, duration=0.6)   # once per boot
-    except Exception as e:
-        mic = None
-        log(f"microphone unavailable: {e} — hotkey/tray/typed chat still work")
+    for _attempt in range(3):
+        try:
+            mic = sr.Microphone()
+            with mic_lock:
+                with mic as source:
+                    try:
+                        rec.adjust_for_ambient_noise(source, duration=0.6)
+                    except Exception as ae:
+                        rec.energy_threshold = 3000.0
+                        log(f"ambient noise calibration notice: {ae} (default threshold {rec.energy_threshold})")
+            if mic is not None:
+                log("microphone active and calibrated")
+                break
+        except Exception as e:
+            mic = None
+            time.sleep(0.3)
+    if mic is None:
+        log("microphone unavailable at boot — hotkey/tray/gui mic still work")
+    if barge_in_mon and mic is not None:
+        barge_in_mon.start()
 
     # typed fallback so Jini is usable even with no mic / blocked mic
     console_mode = "--text" in sys.argv or (
@@ -986,12 +1060,29 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
             overlay.set_state("idle")
             return None
         except Exception as e:
-            log(f"listen error: {e}")
+            log(f"listen error: {type(e).__name__}: {e}")
             overlay.set_state("idle")
             return None
         overlay.set_state("thinking", L["thinking_hint"])
         text, how = transcribe(rec, audio)
         log(f"heard ({how}): {text!r}")
+
+        # Modern Endpointing: If user paused on an incomplete clause, listen for continuation
+        if text and is_incomplete_thought and is_incomplete_thought(text):
+            log(f"incomplete thought detected ({text!r}) -> listening for continuation...")
+            overlay.set_state("listening", text + " ...")
+            try:
+                with mic_lock:
+                    with mic as source:
+                        cont_audio = rec.listen(source, timeout=3.5, phrase_time_limit=timeout)
+                overlay.set_state("thinking", L["thinking_hint"])
+                cont_text, _ = transcribe(rec, cont_audio)
+                if cont_text:
+                    log(f"continuation heard: {cont_text!r}")
+                    text = f"{text} {cont_text}".strip()
+            except Exception:
+                pass
+
         return text
 
     def wait_for_summon():
@@ -1031,12 +1122,20 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
             text = listen_once()
             if text is None:
                 misses += 1
-                if misses >= 2:
-                    speak(L["farewell"])
-                    overlay.set_state("dismiss")
+                if misses == 1:
+                    # Brief silence: stay attentively listening
+                    continue
+                elif misses == 2:
+                    # Gentle re-engagement prompt (like ChatGPT / Siri)
+                    speak("আকা, আমি শুনছি, হুকুম করুন...")
+                    continue
+                elif misses >= 4:
+                    # Settle into idle standby; keep Black Liquid Glass window open for user
+                    overlay.set_state("idle", "")
                     session_open = False
                     session_active.clear()
                     perf.stop()
+                    continue
                 continue
             misses = 0
             if is_exit(text):
@@ -1093,30 +1192,230 @@ def screen_size():
         return 1920, 1080
 
 
-def window_geometry():
-    w, h = CONFIG["window"]["w"], CONFIG["window"]["h"]
+def window_geometry(mode="compact"):
+    if mode == "compact":
+        w = CONFIG.get("compact_window", {}).get("w", 86)
+        h = CONFIG.get("compact_window", {}).get("h", 86)
+    else:
+        w = CONFIG["window"]["w"]
+        h = CONFIG["window"]["h"]
     margin = CONFIG["window"]["margin"]
     sw, sh = screen_size()
     return max(0, sw - w - margin), max(0, sh - h - margin - 40), w, h
 
 
-def make_window():
+class JiniBridge:
+    """Python-JS bridge for resizing window between Siri Orb and full Genie."""
+    def __init__(self, wake_event=None, session_active=None):
+        self._window = None
+        self._wake_event = wake_event
+        self._session_active = session_active
+        self._mode = "expanded"
+
+    def set_window(self, win):
+        self._window = win
+
+    def bring_to_front(self):
+        if not self._window:
+            return False
+        try:
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._window.uid)
+            if form:
+                hwnd = int(form.Handle.ToInt64())
+                user32 = ctypes.windll.user32
+                if user32.IsIconic(hwnd):
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                else:
+                    user32.ShowWindow(hwnd, 5)  # SW_SHOW
+                user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)
+                user32.BringWindowToTop(hwnd)
+                user32.SetForegroundWindow(hwnd)
+                self._mode = "expanded"
+                log("window brought to foreground")
+                return True
+        except Exception as e:
+            log(f"bring_to_front error: {e}")
+            return False
+
+    def expand(self):
+        return self.bring_to_front()
+
+    def minimize(self):
+        if not self._window:
+            return False
+        try:
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._window.uid)
+            if form:
+                hwnd = int(form.Handle.ToInt64())
+                ctypes.windll.user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+            self._mode = "minimized"
+            if self._session_active:
+                self._session_active.clear()
+            log("window minimized to taskbar")
+            return True
+        except Exception as e:
+            log(f"minimize error: {e}")
+            return False
+
+    def toggle_size(self):
+        if not self._window:
+            return False
+        try:
+            import clr
+            clr.AddReference('System.Windows.Forms')
+            import System.Windows.Forms as WinForms
+            wa = WinForms.Screen.PrimaryScreen.WorkingArea
+            if not getattr(self, "_is_large", False):
+                new_w = min(640, wa.Width - 30)
+                new_h = min(840, wa.Height - 30)
+                self._is_large = True
+            else:
+                new_w = min(470, wa.Width - 30)
+                new_h = min(620, wa.Height - 30)
+                self._is_large = False
+
+            new_x = max(10, wa.X + wa.Width - new_w - 24)
+            new_y = max(10, wa.Y + wa.Height - new_h - 16)
+
+            try:
+                self._window.resize(new_w, new_h)
+            except Exception:
+                pass
+
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._window.uid)
+            if form:
+                hwnd = int(form.Handle.ToInt64())
+                ctypes.windll.user32.SetWindowPos(hwnd, -1, new_x, new_y, new_w, new_h, 0x0040)
+
+            try:
+                self._window.evaluate_js("if(typeof fitLayers==='function') fitLayers();")
+            except Exception:
+                pass
+
+            log(f"window toggled ({'large' if self._is_large else 'standard'}): {new_w}x{new_h} at ({new_x}, {new_y})")
+            return True
+        except Exception as e:
+            log(f"toggle_size error: {e}")
+            return False
+
+    def on_orb_clicked(self):
+        log("Siri orb clicked -> waking Jini")
+        self.bring_to_front()
+        if self._wake_event:
+            self._wake_event.set()
+        return True
+
+    def on_mic_clicked(self):
+        log("Mic clicked on GUI -> waking Jini & starting listening session")
+        self.bring_to_front()
+        if self._wake_event:
+            self._wake_event.set()
+        return True
+
+    def on_minimize_clicked(self):
+        log("Minimize clicked on genie -> minimizing to taskbar")
+        self.minimize()
+        return True
+
+
+def configure_native_window(window):
+    """Applies native Win32 window styles, taskbar click-restore, custom orb icon, and DPI-safe positioning."""
+    if sys.platform != "win32" or window is None:
+        return
+    try:
+        from webview.platforms.winforms import BrowserView
+        form = BrowserView.instances.get(window.uid)
+        if not form:
+            return
+        hwnd = int(form.Handle.ToInt64())
+
+        # 1. WS_MINIMIZEBOX and WS_SYSMENU enable taskbar click-to-restore/minimize.
+        #    WS_THICKFRAME enables border resize so the user can freely expand the window.
+        GWL_STYLE = -16
+        WS_MINIMIZEBOX = 0x00020000
+        WS_SYSMENU = 0x00080000
+        WS_THICKFRAME = 0x00040000
+        current_style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_STYLE)
+        ctypes.windll.user32.SetWindowLongW(hwnd, GWL_STYLE, current_style | WS_MINIMIZEBOX | WS_SYSMENU | WS_THICKFRAME)
+
+        # 2. Set the window icons via WM_SETICON and form.Icon
+        ico_path = os.path.abspath(os.path.join(ASSETS, "jini.ico"))
+        if os.path.exists(ico_path):
+            try:
+                from System.Drawing import Icon
+                form.Icon = Icon(ico_path)
+            except Exception:
+                pass
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x00000010
+            WM_SETICON = 0x0080
+            hicon_sm = ctypes.windll.user32.LoadImageW(None, ico_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+            hicon_lg = ctypes.windll.user32.LoadImageW(None, ico_path, IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
+            if hicon_sm:
+                ctypes.windll.user32.SendMessageW(hwnd, WM_SETICON, 0, hicon_sm)
+            if hicon_lg:
+                ctypes.windll.user32.SendMessageW(hwnd, WM_SETICON, 1, hicon_lg)
+
+        # 3. DPI-aware positioning: anchor directly in bottom-right corner of PRIMARY WORK AREA
+        # This completely fixes the bug where pywebview multiplied initial_x by 1.5,
+        # pushing the window off-screen to X=2121.
+        import clr
+        clr.AddReference('System.Windows.Forms')
+        import System.Windows.Forms as WinForms
+        wa = WinForms.Screen.PrimaryScreen.WorkingArea
+        w = min(CONFIG["window"]["w"], wa.Width - 40)
+        h = min(CONFIG["window"]["h"], wa.Height - 40)
+        margin = CONFIG["window"].get("margin", 36)
+        target_x = max(10, wa.X + wa.Width - w - margin)
+        target_y = max(10, wa.Y + wa.Height - h - 16)
+
+        ctypes.windll.user32.SetWindowPos(
+            hwnd, -1, target_x, target_y, w, h,
+            0x0040  # SWP_SHOWWINDOW
+        )
+        ctypes.windll.user32.BringWindowToTop(hwnd)
+        ctypes.windll.user32.SetForegroundWindow(hwnd)
+
+        # 4. Hook form.Activated so clicking the taskbar button always brings Jini to the front
+        def on_activated(sender, args):
+            try:
+                ctypes.windll.user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)
+                ctypes.windll.user32.BringWindowToTop(hwnd)
+            except Exception:
+                pass
+        form.Activated += on_activated
+
+        log(f"native window placed at ({target_x}, {target_y}, {w}, {h}) inside screen ({wa.Width}x{wa.Height})")
+    except Exception as e:
+        log(f"native window styling warning: {e}")
+
+
+def make_window(bridge=None):
     if webview is None:
         return None
-    x, y, w, h = window_geometry()
+    w = CONFIG["window"]["w"]
+    h = CONFIG["window"]["h"]
+    # Do not pass x, y so pywebview does not do broken 1.5x scale factor coordinate multiplication.
+    # configure_native_window positions the window safely and precisely on the primary monitor.
     return webview.create_window(
         "Jini", url=os.path.join(BASE_DIR, "overlay.html"),
-        x=x, y=y, width=w, height=h,
-        frameless=True, transparent=True, on_top=True, easy_drag=True)
+        width=w, height=h,
+        frameless=True, transparent=True, on_top=True, easy_drag=True,
+        js_api=bridge)
 
 
-def start_hotkey(wake_event):
+def start_hotkey(wake_event, bridge=None):
     try:
         import keyboard
     except Exception:
         log("hotkey unavailable: pip install keyboard")
         return
     def toggle():
+        if bridge:
+            bridge.bring_to_front()
         if wake_event.is_set():
             wake_event.clear()
             log("hotkey: summon withdrawn")
@@ -1130,7 +1429,7 @@ def start_hotkey(wake_event):
         log(f"hotkey failed: {e}")
 
 
-def start_tray(wake_event, stop_event, window):
+def start_tray(wake_event, stop_event, window, bridge=None):
     try:
         import pystray
         from PIL import Image
@@ -1140,6 +1439,8 @@ def start_tray(wake_event, stop_event, window):
         return None
 
     def on_summon(item):
+        if bridge:
+            bridge.bring_to_front()
         wake_event.set()
 
     def on_quit(item):
@@ -1151,12 +1452,28 @@ def start_tray(wake_event, stop_event, window):
                 pass
 
     try:
-        image = Image.open(os.path.join(ASSETS, "pose.png")).convert("RGBA").resize((64, 64))
+        tray_file = os.path.join(ASSETS, "tray_orb.png")
+        if not os.path.exists(tray_file):
+            tray_file = os.path.join(ASSETS, "pose.png")
+        image = Image.open(tray_file).convert("RGBA").resize((64, 64))
     except Exception:
-        image = Image.new("RGBA", (64, 64), (40, 90, 200, 255))
+        image = Image.new("RGBA", (64, 64), (0, 210, 255, 255))
+
+    def on_open(item=None):
+        log("Tray icon clicked -> waking Jini & restoring window")
+        if bridge:
+            bridge.bring_to_front()
+        elif window is not None:
+            try:
+                window.show()
+                window.restore()
+            except Exception:
+                pass
+        wake_event.set()
+
     icon = pystray.Icon(
-        "Jini", image, "Jini",
-        Menu(MenuItem("Summon Jini (Ctrl+Alt+J)", on_summon),
+        "Jini", image, "Jini Assistant",
+        Menu(MenuItem("Open Jini (Ctrl+Alt+J)", on_open, default=True),
              MenuItem("Quit Jini", on_quit)))
     threading.Thread(target=icon.run, daemon=True).start()
     log("tray icon active")
@@ -1185,37 +1502,48 @@ def quick_self_check():
 
 
 def on_window_loaded(overlay, session_active, wake_event):
-    """Proof of life: the window IS up — show Jini briefly, then ghost him."""
-    log("overlay window loaded")
+    """Show Jini immediately at boot in full 3D Genie mode and keep him visible."""
+    log("overlay window loaded — Jini full 3D Genie active")
+    if overlay and overlay.win:
+        configure_native_window(overlay.win)
     if "--demo" in sys.argv:
         wake_event.set()                       # first run: full summon + greeting
     if CONFIG["boot_hint"]:
         overlay.set_state("summon",
                           "জিনি প্রস্তুত! বলুন 'Hey Jini' বা চাপুন Ctrl+Alt+J")
 
-        def ghost_later():
-            time.sleep(7)
-            if not session_active.is_set():
-                overlay.set_state("dismiss", "")
-        threading.Thread(target=ghost_later, daemon=True).start()
-
 
 def main():
     log("boot")
     quick_self_check()
+    try:
+        import speech_recognition as sr
+        sr.Microphone.get_pyaudio()
+    except Exception:
+        pass
     engine = TTSEngine(CONFIG["voice"], CONFIG["rate"])
     stop_event = threading.Event()
     wake_event = threading.Event()
     session_active = threading.Event()
-    window = make_window()
-    overlay = Overlay(window)
-    start_hotkey(wake_event)
-    tray = start_tray(wake_event, stop_event, window)
+    bridge = JiniBridge(wake_event, session_active)
+    window = make_window(bridge)
+    bridge.set_window(window)
+    overlay = Overlay(window, bridge)
+    start_hotkey(wake_event, bridge)
+    tray = start_tray(wake_event, stop_event, window, bridge)
+
+    def on_window_restored(*a):
+        log("window restored from taskbar — Jini ready")
+        if bridge:
+            bridge.bring_to_front()
+        if overlay:
+            overlay.set_state("idle", "আকা, আমি উপস্থিত আছি!")
 
     if window is not None:
         try:
             window.events.loaded += \
                 lambda *a: on_window_loaded(overlay, session_active, wake_event)
+            window.events.restored += on_window_restored
         except Exception as e:
             log(f"window loaded-hook unavailable ({e})")
     elif "--demo" in sys.argv:

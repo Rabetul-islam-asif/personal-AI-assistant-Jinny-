@@ -38,24 +38,52 @@ def split_sentences(text: str) -> List[str]:
     if not text:
         return []
 
-    raw = text.strip()
+    raw = text.replace("—", ", ").replace("–", ", ").strip()
+    raw = re.sub(r"[*_#`~\[\]]", "", raw).strip()
     pattern = r"([^।?!.\n]+[।?!.\n]+)"
     parts = re.findall(pattern, raw)
 
     sentences = []
     for p in parts:
         cleaned = p.strip()
-        if cleaned:
+        if cleaned and any(c.isalnum() for c in cleaned):
             sentences.append(cleaned)
 
     remainder = re.sub(pattern, "", raw).strip()
-    if remainder:
+    if remainder and any(c.isalnum() for c in remainder):
         sentences.append(remainder)
 
-    if not sentences and raw:
+    if not sentences and raw and any(c.isalnum() for c in raw):
         sentences.append(raw)
 
     return sentences
+
+BACKCHANNEL_WORDS = {
+    "হুম", "হ্যাঁ", "আচ্ছা", "জি", "হুঁ", "ঠিক আছে", "বুঝেছি",
+    "ok", "okay", "yeah", "yes", "right", "uh-huh", "mhm", "got it"
+}
+
+HESITATION_WORDS = {
+    "এবং", "আর", "কিন্তু", "যদি", "মানে", "উম", "কারণ", "অথবা",
+    "and", "or", "but", "because", "so", "um", "uh", "like"
+}
+
+def is_backchannel(text: str) -> bool:
+    """Returns True if the utterance is a passive listening acknowledgement rather than a command."""
+    if not text:
+        return False
+    cleaned = text.strip().lower()
+    return cleaned in BACKCHANNEL_WORDS
+
+def is_incomplete_thought(text: str) -> bool:
+    """Returns True if utterance ends with a hesitation marker, trailing conjunction, or ellipsis."""
+    if not text:
+        return False
+    words = text.strip().split()
+    if not words:
+        return False
+    last = words[-1].lower().rstrip(",;:-")
+    return last in HESITATION_WORDS or text.strip().endswith(("...", "…", ","))
 
 class TurnController:
     """
@@ -173,23 +201,27 @@ class BargeInListener:
             except Exception:
                 pass
             self._stream = None
-        if self._pyaudio:
-            try:
-                self._pyaudio.terminate()
-            except Exception:
-                pass
-            self._pyaudio = None
+        self._pyaudio = None
 
     def _run(self):
+        pa_mod = None
+        pa_int16 = 16
         try:
-            import pyaudio
-        except ImportError:
-            return
+            import speech_recognition as sr
+            pa_mod = sr.Microphone.get_pyaudio()
+            self._pyaudio = pa_mod.PyAudio()
+            pa_int16 = getattr(pa_mod, 'paInt16', 16)
+        except Exception:
+            try:
+                import pyaudio
+                self._pyaudio = pyaudio.PyAudio()
+                pa_int16 = getattr(pyaudio, 'paInt16', 16)
+            except Exception:
+                return
 
         try:
-            self._pyaudio = pyaudio.PyAudio()
             self._stream = self._pyaudio.open(
-                format=pyaudio.paInt16,
+                format=pa_int16,
                 channels=1,
                 rate=self.sample_rate,
                 input=True,
