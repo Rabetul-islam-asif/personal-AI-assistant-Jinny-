@@ -75,6 +75,21 @@ Run **`python doctor.py`** any time for a full health report
      fallbacks), so the overlay and voice never depend on them;
    - `--demo` flag for instant self-test.
 
+## Architecture & Modularization (v2.2)
+
+Project Jini is organized into clean, decoupled subpackages under `jini/`:
+- `jini.core`: Configuration (`CONFIG`, `config.json` deep merge), logging (`logs/jini.log`), and `Perf` timing.
+- `jini.audio`: `TTSEngine`, persistent `VoiceOut` mixer, `CloudWake`, and `LocalWake`.
+- `jini.brain`: Thread-safe `genai_client`, `Brain` reasoning loop, spoken confirmation safety gate.
+- `jini.ui`: Win32 multi-monitor geometry (`MonitorFromPoint`), `JiniBridge`, and transparent `Overlay`.
+- `jini_assistant.py`: Backward-compatible public facade re-exporting all interfaces.
+- `tools/sanitizers.py`: Strict command & application name sanitization against injection attacks.
+
+Run the test suite:
+```powershell
+python -m pytest tests/ -v
+```
+
 ## Files
 
 ```

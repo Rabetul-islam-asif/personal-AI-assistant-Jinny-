@@ -4,7 +4,9 @@ Coordinates full-duplex turn-taking, smart endpointing, sentence chunking,
 and sub-100ms instant barge-in interruption.
 """
 from __future__ import annotations
+import collections
 import math
+import queue
 import re
 import struct
 import threading
@@ -87,16 +89,20 @@ def is_incomplete_thought(text: str) -> bool:
 
 class TurnController:
     """
-    Thread-safe conversational turn and barge-in state manager.
+    Thread-safe conversational turn and barge-in state manager with continuous listening,
+    echo-aware adaptive thresholding, and audio pre-roll buffer rewind.
     """
-    def __init__(self, energy_threshold: float = 400.0, min_speech_ms: int = 150):
+    def __init__(self, energy_threshold: float = 400.0, min_speech_ms: int = 90, talking_threshold: Optional[float] = None):
         self.state: TurnState = TurnState.IDLE
+        self.idle_threshold: float = energy_threshold  # sensitive threshold during THINKING/IDLE
+        self.talking_threshold: float = talking_threshold if talking_threshold is not None else max(1600.0, energy_threshold * 3.5) # raised during TALKING to suppress speaker echo
         self.energy_threshold: float = energy_threshold
         self.min_speech_ms: int = min_speech_ms
         self.interrupt_event = threading.Event()
         self.lock = threading.Lock()
         self.accumulated_speech_ms: float = 0.0
         self.barge_in_count: int = 0
+        self.barge_in_audio_queue: queue.Queue = queue.Queue()
 
     def set_state(self, state: TurnState | str):
         with self.lock:
@@ -106,7 +112,7 @@ class TurnController:
                 except ValueError:
                     state = TurnState.IDLE
             self.state = state
-            if self.state == TurnState.TALKING:
+            if self.state in (TurnState.TALKING, TurnState.THINKING):
                 self.interrupt_event.clear()
                 self.accumulated_speech_ms = 0.0
 
@@ -114,6 +120,13 @@ class TurnController:
         """Enters TALKING state and resets interrupt flag."""
         with self.lock:
             self.state = TurnState.TALKING
+            self.interrupt_event.clear()
+            self.accumulated_speech_ms = 0.0
+
+    def start_thinking(self):
+        """Enters THINKING state and monitors for user speech to cancel thought."""
+        with self.lock:
+            self.state = TurnState.THINKING
             self.interrupt_event.clear()
             self.accumulated_speech_ms = 0.0
 
@@ -125,11 +138,11 @@ class TurnController:
 
     def trigger_barge_in(self) -> bool:
         """
-        Signals immediate playback abort when user interrupts.
-        Transitions state from TALKING to LISTENING.
+        Signals immediate playback or thought abort when user interrupts.
+        Transitions state to LISTENING.
         """
         with self.lock:
-            if self.state == TurnState.TALKING:
+            if self.state in (TurnState.TALKING, TurnState.THINKING):
                 self.interrupt_event.set()
                 self.state = TurnState.LISTENING
                 self.barge_in_count += 1
@@ -143,16 +156,20 @@ class TurnController:
 
     def process_audio_chunk(self, chunk: bytes, duration_ms: float = 30.0) -> bool:
         """
-        Evaluates raw PCM frame during playback.
+        Evaluates raw PCM frame during playback or thinking.
+        Uses adaptive threshold:
+        - During TALKING: higher threshold to prevent speaker self-interruption.
+        - During THINKING: sensitive threshold to allow instant thought abort.
         Returns True if a barge-in interruption is triggered.
         """
         with self.lock:
-            if self.state != TurnState.TALKING:
+            if self.state not in (TurnState.TALKING, TurnState.THINKING):
                 self.accumulated_speech_ms = 0.0
                 return False
 
+            threshold = self.talking_threshold if self.state == TurnState.TALKING else self.idle_threshold
             rms = calculate_rms(chunk)
-            if rms >= self.energy_threshold:
+            if rms >= threshold:
                 self.accumulated_speech_ms += duration_ms
                 if self.accumulated_speech_ms >= self.min_speech_ms:
                     self.interrupt_event.set()
@@ -165,20 +182,36 @@ class TurnController:
 
             return False
 
+    def has_barge_in_audio(self) -> bool:
+        """Returns True if interrupted speech audio is waiting in queue."""
+        return not self.barge_in_audio_queue.empty()
+
+    def get_barge_in_audio(self):
+        """Pops and returns the AudioData object captured during barge-in."""
+        try:
+            return self.barge_in_audio_queue.get_nowait()
+        except Exception:
+            return None
+
 
 class BargeInListener:
     """
-    Listens on the microphone during TALKING state in a lightweight daemon thread.
-    If sustained speech energy is detected, it triggers TurnController.trigger_barge_in().
+    Continuous Auditory Perception Engine:
+    - Listens on microphone continuously across TALKING, THINKING, and IDLE states.
+    - Maintains a 3.0-second rolling ring buffer of 16kHz PCM audio.
+    - When user interrupts, captures the full utterance with a 350ms pre-roll rewind,
+      so the user's initial syllables are never lost.
     """
-    def __init__(self, turn_controller: TurnController, sample_rate: int = 16000, chunk_size: int = 512):
+    def __init__(self, turn_controller: TurnController, sample_rate: int = 16000, chunk_size: int = 512, mic_lock: Optional[threading.Lock] = None):
         self.tc = turn_controller
         self.sample_rate = sample_rate
         self.chunk_size = chunk_size
+        self.mic_lock = mic_lock
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._pyaudio = None
         self._stream = None
+        self.ring_buffer = collections.deque(maxlen=100) # ~3.2s rolling buffer @ 32ms/chunk
 
     def start(self):
         """Starts background monitor thread."""
@@ -230,15 +263,65 @@ class BargeInListener:
             chunk_duration_ms = (self.chunk_size / self.sample_rate) * 1000.0
 
             while not self._stop_event.is_set():
-                if self.tc.state == TurnState.TALKING:
-                    try:
-                        data = self._stream.read(self.chunk_size, exception_on_overflow=False)
-                        if data:
-                            self.tc.process_audio_chunk(data, duration_ms=chunk_duration_ms)
-                    except Exception:
-                        time.sleep(0.02)
-                else:
+                # Yield audio hardware to main recognizer when listening or when mic_lock is held
+                if self.mic_lock is not None and self.tc.state not in (TurnState.TALKING, TurnState.THINKING):
                     time.sleep(0.02)
+                    continue
+
+                try:
+                    data = self._stream.read(self.chunk_size, exception_on_overflow=False)
+                except Exception:
+                    time.sleep(0.01)
+                    continue
+
+                if not data:
+                    time.sleep(0.01)
+                    continue
+
+                self.ring_buffer.append(data)
+
+                # Monitor for human interruption during TALKING or THINKING
+                if self.tc.state in (TurnState.TALKING, TurnState.THINKING):
+                    interrupted = self.tc.process_audio_chunk(data, duration_ms=chunk_duration_ms)
+                    if interrupted:
+                        # User interrupted! Capture the full utterance with pre-roll rewind
+                        pre_roll_count = max(1, int(350.0 / chunk_duration_ms))
+                        history = list(self.ring_buffer)
+                        captured_chunks = list(history[-pre_roll_count:])
+
+                        # Continue capturing speech stream until silence (600ms) or max 10s
+                        silence_ms = 0.0
+                        total_ms = 0.0
+                        max_ms = 10000.0
+
+                        while not self._stop_event.is_set() and total_ms < max_ms:
+                            try:
+                                chunk = self._stream.read(self.chunk_size, exception_on_overflow=False)
+                            except Exception:
+                                break
+                            if not chunk:
+                                break
+                            captured_chunks.append(chunk)
+                            self.ring_buffer.append(chunk)
+                            total_ms += chunk_duration_ms
+
+                            rms = calculate_rms(chunk)
+                            if rms < self.tc.idle_threshold:
+                                silence_ms += chunk_duration_ms
+                                if silence_ms >= 600.0:
+                                    break
+                            else:
+                                silence_ms = 0.0
+
+                        pcm_bytes = b"".join(captured_chunks)
+                        try:
+                            import speech_recognition as sr
+                            audio_data = sr.AudioData(pcm_bytes, self.sample_rate, 2)
+                            self.tc.barge_in_audio_queue.put(audio_data)
+                        except Exception:
+                            pass
+                else:
+                    time.sleep(0.005)
         except Exception:
             pass
         finally:

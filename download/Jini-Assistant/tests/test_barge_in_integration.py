@@ -11,9 +11,11 @@ def test_barge_in_listener_start_stop():
     listener = BargeInListener(tc)
 
     # Test thread lifecycle without actual audio devices
-    with patch("pyaudio.PyAudio") as mock_pyaudio:
+    with patch("speech_recognition.Microphone.get_pyaudio") as mock_get_pa:
+        mock_pa_mod = MagicMock()
+        mock_get_pa.return_value = mock_pa_mod
         mock_instance = MagicMock()
-        mock_pyaudio.return_value = mock_instance
+        mock_pa_mod.PyAudio.return_value = mock_instance
         mock_stream = MagicMock()
         mock_instance.open.return_value = mock_stream
         mock_stream.read.return_value = b"\x00" * 1024
@@ -24,11 +26,11 @@ def test_barge_in_listener_start_stop():
         assert not listener._thread.is_alive()
 
 def test_barge_in_audio_triggering():
-    tc = TurnController(energy_threshold=300.0, min_speech_ms=60)
+    tc = TurnController(energy_threshold=300.0, min_speech_ms=60, talking_threshold=1000.0)
     tc.start_talking()
     assert tc.state == TurnState.TALKING
 
-    # Simulate 2 loud audio frames (each 40ms)
+    # Simulate 2 loud audio frames (each 40ms, RMS 1500 > 1000 threshold)
     loud_data = struct.pack("200h", *([1500] * 200))
     tc.process_audio_chunk(loud_data, duration_ms=40)
     assert not tc.is_interrupted()
@@ -38,3 +40,26 @@ def test_barge_in_audio_triggering():
     assert tc.is_interrupted()
     assert tc.state == TurnState.LISTENING
     assert tc.barge_in_count == 1
+
+def test_barge_in_thinking_state_and_queue():
+    tc = TurnController(energy_threshold=400.0, min_speech_ms=50)
+    tc.start_thinking()
+    assert tc.state == TurnState.THINKING
+    assert not tc.is_interrupted()
+
+    # User speaks while thinking (RMS 600 > idle_threshold 400)
+    speech_data = struct.pack("200h", *([600] * 200))
+    tc.process_audio_chunk(speech_data, duration_ms=60)
+
+    assert tc.is_interrupted()
+    assert tc.state == TurnState.LISTENING
+
+    # Test queue operations
+    assert not tc.has_barge_in_audio()
+    mock_audio = "dummy_captured_audio"
+    tc.barge_in_audio_queue.put(mock_audio)
+    assert tc.has_barge_in_audio()
+    popped = tc.get_barge_in_audio()
+    assert popped == mock_audio
+    assert not tc.has_barge_in_audio()
+

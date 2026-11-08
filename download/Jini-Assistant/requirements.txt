@@ -38,8 +38,12 @@ google-auth-httplib2==0.2.0
 google-auth-oauthlib==1.2.1
 pytest>=8.0.0
 
-# ---- boot-start shortcut only (tools/install_startup.py) --------------------
-# pywin32==306           # pip install pywin32   then run install_startup.py
+# ---- Windows Native Styling & Controls (recommended) ----------------------
+pythonnet>=3.0.0         # WinForms DPI-safe positioning, taskbar click-restore hooks
+pywin32>=306             # Windows shortcuts (tools/install_startup.py)
+
+# ---- Testing & Validation (optional) ---------------------------------------
+imageio-ffmpeg>=0.5.1    # used by tests/test_seamless_idle_loop.py if installed
 
 # ---- local wake word (Phase 2, strongly recommended) -----------------------
 # openWakeWord pulls tflite-runtime, which has no Windows wheels. Install it
@@ -49,7 +53,4 @@ pytest>=8.0.0
 #   pip install onnxruntime scikit-learn scipy
 #   python -m openwakeword.utils.download_models     # first-run model download
 #
-# Without openwakeword, Jini falls back to the slower cloud wake loop.
-
-# ---- asset pipeline only (tools/build_assets.py; already ran) ---------------
-# numpy>=1.26  scipy  pillow  +  ffmpeg on PATH (winget install Gyan.FFmpeg)
+# Without openwakeword, Jini falls back to the cloud wake loop.

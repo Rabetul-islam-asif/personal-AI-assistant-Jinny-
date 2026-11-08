@@ -1,6 +1,8 @@
 import os
 import subprocess
 import pytest
+import pytest
+pytest.importorskip("imageio_ffmpeg")
 import imageio_ffmpeg
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

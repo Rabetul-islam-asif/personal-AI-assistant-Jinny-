@@ -127,19 +127,19 @@ class ModelManager:
             "gemini": {
                 "configured": self.is_gemini_available(),
                 "role": "Multimodal Screen Vision & Bengali Speech",
-                "models": ["gemini-3.5-flash", "gemini-2.5-flash"],
+                "models": ["gemini-2.5-flash", "gemini-2.0-flash"],
                 "free_tier": "20-50 req/day",
             },
             "groq": {
                 "configured": self.is_groq_available(),
                 "role": "Ultra-Fast Reflex Chat & Smalltalk (500+ tok/s)",
-                "models": ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+                "models": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "gemma2-9b-it"],
                 "free_tier": "1,000 req/day",
             },
             "openrouter": {
                 "configured": self.is_openrouter_available(),
                 "role": "Deep Academic Reasoning & CSE Lab Reports",
-                "models": ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "openrouter/free"],
+                "models": ["meta-llama/llama-3.3-70b-instruct:free", "deepseek/deepseek-r1:free", "openrouter/free"],
                 "free_tier": "200 req/day",
             },
             "xai": {
@@ -159,7 +159,7 @@ class ModelManager:
     def query_groq(
         self,
         messages: List[Dict[str, str]],
-        model: str = "openai/gpt-oss-20b",
+        model: str = "llama-3.1-8b-instant",
         system: Optional[str] = None,
     ) -> str:
         """Queries Groq Cloud API with ultra-low latency."""
@@ -316,10 +316,10 @@ class ModelManager:
                 primary_gm = (
                     self_healing_engine.get_active_model("groq", active_role)
                     if self_healing_engine
-                    else ("openai/gpt-oss-120b" if assigned_task == TaskType.ACADEMIC else "openai/gpt-oss-20b")
+                    else ("llama-3.3-70b-versatile" if assigned_task == TaskType.ACADEMIC else "llama-3.1-8b-instant")
                 )
                 extra_groq = self_healing_engine.get_fallback_candidates("groq") if self_healing_engine else []
-                candidate_groq_models = list(dict.fromkeys([primary_gm, *extra_groq, "openai/gpt-oss-20b"]))
+                candidate_groq_models = list(dict.fromkeys([primary_gm, *extra_groq, "llama-3.1-8b-instant"]))
                 for gm in candidate_groq_models:
                     try:
                         text = self.query_groq(messages, model=gm, system=system_instruction)
@@ -350,7 +350,7 @@ class ModelManager:
                 primary_m = (
                     self_healing_engine.get_active_model("openrouter", active_role)
                     if self_healing_engine
-                    else ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" if assigned_task == TaskType.ACADEMIC else "openrouter/free")
+                    else ("meta-llama/llama-3.3-70b-instruct:free" if assigned_task == TaskType.ACADEMIC else "openrouter/free")
                 )
                 extra_candidates = self_healing_engine.get_fallback_candidates("openrouter") if self_healing_engine else ["openrouter/free"]
                 candidate_models = list(dict.fromkeys(["deepseek/deepseek-chat", primary_m, "google/gemini-2.0-flash-001", "openrouter/free", *extra_candidates]))
@@ -372,7 +372,7 @@ class ModelManager:
                     from google import genai
                     from google.genai import types as gtypes
                     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-                    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
+                    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
                     resp = client.models.generate_content(
                         model=gemini_model,
                         contents=[prompt],

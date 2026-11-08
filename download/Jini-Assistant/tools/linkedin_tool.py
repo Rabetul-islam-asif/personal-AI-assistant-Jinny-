@@ -214,7 +214,7 @@ def tool_draft_linkedin_post(
                 "- No markdown bolding on emojis, clean layout."
             )
             resp = client.models.generate_content(
-                model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash"),
+                model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
                 contents=[prompt],
             )
             draft = resp.text.strip()

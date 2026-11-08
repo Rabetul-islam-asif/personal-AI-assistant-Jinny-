@@ -450,18 +450,18 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
     if action == "open_app":
         app = intent.get("app", "notepad")
         try:
-            from tools.app_controller import open_application
-            open_application(app)
+            from jini_assistant import tool_control_applications
+            tool_control_applications(app_name=app, action="open")
         except Exception:
             import subprocess
-            subprocess.Popen([app], shell=True)
+            subprocess.run(["cmd", "/c", "start", "", app], shell=False)
         return f"যে হুকুম আকা! আপনার জন্য {app} খুলে দিয়েছি।"
 
     if action == "close_app":
         app = intent.get("app", "notepad")
         try:
-            import os
-            os.system(f"taskkill /f /im {app}.exe")
+            import subprocess
+            subprocess.run(["taskkill", "/f", "/im", f"{app}.exe"], shell=False)
         except Exception:
             pass
         return f"যে হুকুম আকা! {app} বন্ধ করে দিয়েছি।"

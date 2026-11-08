@@ -18,7 +18,13 @@ BLOCKED_FILES = [".env", ".jini_doctor_ok"]
 
 def main():
     # 1. Check staged file paths
-    res = subprocess.run(["git", "diff", "--cached", "--name-only"], capture_output=True, text=True)
+    res = subprocess.run(
+        ["git", "diff", "--cached", "--name-only"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace"
+    )
     if res.returncode != 0:
         return 0
 
@@ -31,8 +37,14 @@ def main():
                 errors.append(f"Blocked file staged: '{f}' must never be committed to Git.")
 
     # 2. Check diff content of staged files for secret patterns
-    diff_res = subprocess.run(["git", "diff", "--cached", "-U0"], capture_output=True, text=True)
-    diff_text = diff_res.stdout
+    diff_res = subprocess.run(
+        ["git", "diff", "--cached", "-U0"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace"
+    )
+    diff_text = diff_res.stdout or ""
 
     for line in diff_text.splitlines():
         if line.startswith("+") and not line.startswith("+++"):

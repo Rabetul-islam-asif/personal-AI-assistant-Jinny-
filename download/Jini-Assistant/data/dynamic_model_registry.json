@@ -10,23 +10,23 @@
       "google/gemma-4-26b-a4b-it:free",
       "google/gemma-4-31b-it:free"
     ],
-    "last_healed": "2026-11-07T16:19:43.290061+00:00"
+    "last_healed": "2026-11-08T07:41:51.140938+00:00"
   },
   "groq": {
     "chat": "openai/gpt-oss-120b",
     "academic": "openai/gpt-oss-120b",
     "fallback_candidates": [
       "openai/gpt-oss-120b",
+      "canopylabs/orpheus-arabic-saudi",
       "qwen/qwen3.8-27b",
       "allam-2-7b",
-      "canopylabs/orpheus-arabic-saudi",
       "canopylabs/orpheus-v1-english"
     ],
-    "last_healed": "2026-11-07T16:19:42.905610+00:00"
+    "last_healed": "2026-11-08T07:41:50.694850+00:00"
   },
   "gemini": {
-    "vision": "gemini-3.5-flash",
-    "fallback": "gemini-2.5-flash",
+    "vision": "gemini-2.5-flash",
+    "fallback": "gemini-2.0-flash",
     "last_healed": null
   }
 }

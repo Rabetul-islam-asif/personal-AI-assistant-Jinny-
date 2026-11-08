@@ -30,31 +30,30 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 DEFAULT_REGISTRY: Dict[str, Any] = {
     "openrouter": {
-        "academic": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "academic": "meta-llama/llama-3.3-70b-instruct:free",
         "general": "openrouter/free",
         "fallback_candidates": [
-            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "deepseek/deepseek-r1:free",
             "openrouter/free",
-            "nvidia/nemotron-3.5-super-vl:free",
-            "google/gemma-4-31b-it:free",
-            "cohere/north-mini-code:free",
-            "nvidia/nemotron-3.5-lightning:free",
+            "google/gemini-2.0-flash-exp:free",
+            "mistralai/mistral-7b-instruct:free",
         ],
         "last_healed": None,
     },
     "groq": {
-        "chat": "openai/gpt-oss-20b",
-        "academic": "openai/gpt-oss-120b",
+        "chat": "llama-3.1-8b-instant",
+        "academic": "llama-3.3-70b-versatile",
         "fallback_candidates": [
-            "openai/gpt-oss-20b",
-            "openai/gpt-oss-120b",
-            "qwen/qwen3.8-27b",
+            "llama-3.1-8b-instant",
+            "llama-3.3-70b-versatile",
+            "gemma2-9b-it",
         ],
         "last_healed": None,
     },
     "gemini": {
-        "vision": "gemini-3.5-flash",
-        "fallback": "gemini-2.5-flash",
+        "vision": "gemini-2.5-flash",
+        "fallback": "gemini-2.0-flash",
         "last_healed": None,
     },
 }

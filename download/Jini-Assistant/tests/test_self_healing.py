@@ -21,11 +21,11 @@ def test_self_healing_engine_init(tmp_path):
 
     active_openrouter = engine.get_active_model("openrouter", "academic")
     assert active_openrouter is not None
-    assert "nvidia" in active_openrouter or "openrouter" in active_openrouter
+    assert "llama" in active_openrouter or "nvidia" in active_openrouter or "openrouter" in active_openrouter
 
     active_groq = engine.get_active_model("groq", "chat")
     assert active_groq is not None
-    assert "gpt-oss-20b" in active_groq or "groq" in active_groq or "20b" in active_groq
+    assert "llama" in active_groq or "8b" in active_groq or "gpt-oss-20b" in active_groq or "groq" in active_groq
 
     fallbacks = engine.get_fallback_candidates("openrouter")
     assert len(fallbacks) > 0

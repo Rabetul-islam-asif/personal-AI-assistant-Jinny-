@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jini-assistant"
+version = "2.2.0"
+description = "Project Jini — Bengali/Banglish/English Voice AI Desktop Companion"
+readme = "README_START_HERE.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Project Jini Team" }
+]
+dependencies = [
+    "pywebview>=5.4",
+    "edge-tts>=7.3.1",
+    "pygame>=2.6.1",
+    "SpeechRecognition>=3.16.1",
+    "google-genai>=1.21.1",
+    "pyautogui>=0.9.54",
+    "psutil>=7.2.2",
+    "keyboard>=0.13.5",
+    "pystray>=0.19.5",
+    "Pillow>=11.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.1.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+]
+google = [
+    "google-api-python-client>=2.154.0",
+    "google-auth-httplib2>=0.2.0",
+    "google-auth-oauthlib>=1.2.1",
+]
+windows-native = [
+    "pythonnet>=3.0.0",
+    "pywin32>=306",
+]
+wakeword = [
+    "openwakeword>=0.6.0",
+    "onnxruntime>=1.16.0",
+]
+
+[project.scripts]
+jini = "jini_assistant:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v --tb=short"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
