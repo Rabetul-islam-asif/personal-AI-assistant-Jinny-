@@ -1,6 +1,7 @@
 skills/
 node_modules/
 .env
+*.env
 .venv/
 download/Jini-Assistant/.venv/
 download/Jini-Assistant/.env
@@ -10,8 +11,15 @@ credentials_classroom.json
 token_classroom.json
 *.jini_ran_once
 .jini_ran_once
+.jini_doctor_ok
+download/Jini-Assistant/.jini_doctor_ok
 __pycache__/
 *.pyc
+*.pyo
 tts_cache/*.mp3
 download/Jini-Assistant/tts_cache/*.mp3
 download/Jini-Assistant/generated_reports/
+logs/
+download/Jini-Assistant/logs/
+config.json
+download/Jini-Assistant/config.json
