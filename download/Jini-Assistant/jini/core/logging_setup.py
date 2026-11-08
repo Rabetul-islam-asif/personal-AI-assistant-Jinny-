@@ -1,9 +1,9 @@
 """Project Jini logging and millisecond performance instrumentation."""
 
 import logging
-from logging.handlers import RotatingFileHandler
 import os
 import time
+from logging.handlers import RotatingFileHandler
 
 from jini.core.config import BASE_DIR
 

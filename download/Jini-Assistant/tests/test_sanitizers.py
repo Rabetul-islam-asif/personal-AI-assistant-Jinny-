@@ -1,5 +1,5 @@
 """Unit tests for tools/sanitizers.py"""
-import pytest
+
 from tools.sanitizers import sanitize_app_name, validate_shell_command
 
 

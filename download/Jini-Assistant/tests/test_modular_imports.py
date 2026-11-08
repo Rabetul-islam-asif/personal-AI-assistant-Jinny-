@@ -3,8 +3,6 @@ Unit tests for the modular jini architecture.
 Verifies that all submodules (core, audio, brain, ui) and facade symbols export properly.
 """
 
-import pytest
-
 
 def test_jini_package_exports():
     import jini
@@ -22,8 +20,16 @@ def test_jini_package_exports():
 
 
 def test_jini_core_exports():
-    from jini.core.config import CONFIG, L, PREWARM, YES_WORDS, EXIT_PHRASES, BASE_DIR
-    from jini.core.logging_setup import log, Perf
+    from jini.core.config import (
+        BASE_DIR,
+        CONFIG,
+        EXIT_PHRASES,
+        PREWARM,
+        TTS_CACHE,
+        YES_WORDS,
+        L,
+    )
+    from jini.core.logging_setup import Perf, log
 
     assert isinstance(CONFIG, dict)
     assert "greeting" in L
@@ -31,6 +37,8 @@ def test_jini_core_exports():
     assert "yes" in YES_WORDS
     assert len(EXIT_PHRASES) > 0
     assert isinstance(BASE_DIR, str)
+    assert isinstance(TTS_CACHE, str)
+    assert callable(log)
     p = Perf()
     p.lap("test")
 
@@ -48,8 +56,8 @@ def test_jini_audio_exports():
 
 
 def test_jini_brain_exports():
-    from jini.brain.client import genai_client, brain_available, disable_afc
-    from jini.brain.engine import Brain, SYSTEM_PROMPT, CONFIRMED_ACTIONS
+    from jini.brain.client import brain_available, disable_afc, genai_client
+    from jini.brain.engine import CONFIRMED_ACTIONS, SYSTEM_PROMPT, Brain
 
     assert callable(genai_client)
     assert callable(brain_available)
@@ -61,21 +69,27 @@ def test_jini_brain_exports():
 
 
 def test_jini_ui_exports():
-    from jini.ui.bridge import Overlay, JiniBridge
+    from jini.ui.bridge import JiniBridge, Overlay
     from jini.ui.window import (
-        screen_size,
         _cursor_working_area,
-        window_geometry,
         configure_native_window,
         make_window,
+        screen_size,
         start_hotkey,
         start_tray,
+        window_geometry,
     )
 
     sw, sh = screen_size()
     assert sw > 0 and sh > 0
     x, y, w, h = window_geometry("compact")
     assert w > 0 and h > 0
+    assert callable(_cursor_working_area)
+    assert callable(configure_native_window)
+    assert callable(make_window)
+    assert callable(start_hotkey)
+    assert callable(start_tray)
+
     bridge = JiniBridge()
     overlay = Overlay(None, bridge)
     assert hasattr(overlay, "to_expanded")

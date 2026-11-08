@@ -7,7 +7,6 @@ Search, Reminders, Battery, Volume, Apps, Date/Time).
 """
 from __future__ import annotations
 
-import os
 import re
 import threading
 import urllib.parse
@@ -194,7 +193,7 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
         return {"action": "volume_up"}
     if any(w in t for w in ("ভলিউম কমাও", "ভলিউম কমা", "সাউন্ড কমাও", "sound down", "volume down", "decrease volume")):
         return {"action": "volume_down"}
-    if any(w in t for w in ("মিউট", "সাউন্ড বন্ধ", "ভলিউম বন্ধ", "mute", "unmute")):
+    if any(w in t for w in ("সাউন্ড বন্ধ", "ভলিউম বন্ধ")) or re.search(r"(?:^|[\s,।!?])(মিউট|mute|unmute)(?:$|[\s,।!?])", t):
         return {"action": "volume_mute"}
 
     # 12. Time & Date

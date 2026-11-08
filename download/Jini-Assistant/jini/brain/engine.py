@@ -1,8 +1,7 @@
 """Project Jini Brain engine, system prompt, and function calling loop."""
 
-from collections import deque
-import os
 import sys
+from collections import deque
 
 try:
     from google import genai
@@ -11,15 +10,15 @@ except Exception:
     genai = None
     gtypes = None
 
-from jini.core.config import CONFIG, L, YES_WORDS
+from jini.brain.client import disable_afc, genai_client
+from jini.core.config import CONFIG, YES_WORDS, L
 from jini.core.logging_setup import log
-from jini.brain.client import genai_client, disable_afc
 
 try:
     from tools.offline_intent_engine import (
-        parse_offline_intent,
-        execute_offline_intent,
         classify_model_error,
+        execute_offline_intent,
+        parse_offline_intent,
     )
 except Exception:
     parse_offline_intent = None

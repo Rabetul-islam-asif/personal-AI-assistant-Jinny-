@@ -5,10 +5,10 @@ from jini.core.config import (
     BASE_DIR,
     CONFIG,
     EXIT_PHRASES,
-    L,
     PREWARM,
     TTS_CACHE,
     YES_WORDS,
+    L,
 )
 from jini.core.logging_setup import Perf, log
 

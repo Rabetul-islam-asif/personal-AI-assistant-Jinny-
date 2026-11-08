@@ -9,10 +9,16 @@ from typing import Optional, Tuple
 
 APP_NAME_REGEX = re.compile(r"^[a-zA-Z0-9_\-\. ]+$")
 DISALLOWED_SHELL_PATTERNS = [
-    re.compile(r"\brmdir\s+/[sS]\s+[cC]:\\", re.IGNORECASE),
-    re.compile(r"\bdel\s+/[fF]\s+/[sS]\s+[cC]:\\", re.IGNORECASE),
-    re.compile(r"\bformat\s+[cC]:", re.IGNORECASE),
-    re.compile(r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;", re.IGNORECASE), # fork bomb
+    re.compile(r"\b(rmdir|rd)\s+/[sS]", re.IGNORECASE),
+    re.compile(r"\bdel\s+/[fF]\s+/[sS]", re.IGNORECASE),
+    re.compile(r"\bformat\s+[a-zA-Z]:", re.IGNORECASE),
+    re.compile(r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;", re.IGNORECASE),  # fork bomb
+    re.compile(r"\b(rm|Remove-Item)\s+-[a-zA-Z]*r[a-zA-Z]*\b", re.IGNORECASE),
+    re.compile(r"\b(Remove-Item|rm|del|erase|ri)\b.*(\b[cC]:|\bWindows\b|\bSystem32\b|/|\*)", re.IGNORECASE),
+    re.compile(r"\b(Stop-Computer|Restart-Computer)\b", re.IGNORECASE),
+    re.compile(r"\b(Invoke-Expression|iex)\b.*(DownloadString|irm|iwr|http)", re.IGNORECASE),
+    re.compile(r"\b(bcdedit|diskpart)\b", re.IGNORECASE),
+    re.compile(r"\bSet-ExecutionPolicy\s+(Unrestricted|Bypass)\b", re.IGNORECASE),
 ]
 
 

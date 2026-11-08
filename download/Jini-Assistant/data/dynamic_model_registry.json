@@ -1,28 +1,24 @@
 {
   "openrouter": {
-    "academic": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "academic": "meta-llama/llama-3.3-70b-instruct:free",
     "general": "openrouter/free",
     "fallback_candidates": [
-      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-      "nvidia/nemotron-3.5-super-vl:free",
-      "nvidia/nemotron-3.5-lightning:free",
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "google/gemma-4-26b-a4b-it:free",
-      "google/gemma-4-31b-it:free"
+      "meta-llama/llama-3.3-70b-instruct:free",
+      "deepseek/deepseek-r1:free",
+      "openrouter/free",
+      "google/gemini-2.0-flash-exp:free"
     ],
-    "last_healed": "2026-11-08T07:41:51.140938+00:00"
+    "last_healed": null
   },
   "groq": {
-    "chat": "openai/gpt-oss-120b",
-    "academic": "openai/gpt-oss-120b",
+    "chat": "llama-3.1-8b-instant",
+    "academic": "llama-3.3-70b-versatile",
     "fallback_candidates": [
-      "openai/gpt-oss-120b",
-      "canopylabs/orpheus-arabic-saudi",
-      "qwen/qwen3.8-27b",
-      "allam-2-7b",
-      "canopylabs/orpheus-v1-english"
+      "llama-3.1-8b-instant",
+      "llama-3.3-70b-versatile",
+      "gemma2-9b-it"
     ],
-    "last_healed": "2026-11-08T07:41:50.694850+00:00"
+    "last_healed": null
   },
   "gemini": {
     "vision": "gemini-2.5-flash",

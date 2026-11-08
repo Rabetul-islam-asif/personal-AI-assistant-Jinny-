@@ -16,11 +16,11 @@ try:
 except Exception:
     edge_tts = None
 
-from jini.core.config import CONFIG, PREWARM, TTS_CACHE
+from jini.core.config import PREWARM, TTS_CACHE
 from jini.core.logging_setup import log
 
 try:
-    from tools.turn_controller import split_sentences, TurnState
+    from tools.turn_controller import TurnState, split_sentences
 except Exception:
     split_sentences = None
     TurnState = None
