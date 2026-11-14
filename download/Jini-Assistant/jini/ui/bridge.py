@@ -4,7 +4,7 @@ import ctypes
 import json
 import os
 
-from jini.core.config import CONFIG, save_config_file
+from jini.core.config import CONFIG, save_config_file, save_env_secrets
 from jini.core.logging_setup import log
 
 
@@ -283,19 +283,51 @@ class JiniBridge:
             }
         }
 
+    def _apply_always_on_top(self, on_top: bool):
+        if not self._window:
+            return
+        try:
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._window.uid)
+            if form:
+                hwnd = int(form.Handle.ToInt64())
+                hwnd_insert_after = -1 if on_top else -2  # HWND_TOPMOST vs HWND_NOTOPMOST
+                ctypes.windll.user32.SetWindowPos(
+                    hwnd, hwnd_insert_after, 0, 0, 0, 0, 0x0001 | 0x0002
+                )
+        except Exception:
+            pass
+
     def save_settings(self, settings_data):
-        """Persists settings updates into config.json and memory."""
+        """Persists settings updates into config.json and API secrets into .env."""
         try:
             if isinstance(settings_data, str):
-                updates = json.loads(settings_data)
+                updates = dict(json.loads(settings_data))
             elif isinstance(settings_data, dict):
-                updates = settings_data
+                updates = dict(settings_data)
             else:
                 return {"success": False, "error": "Invalid format"}
 
-            ok = save_config_file(updates)
-            log(f"saved settings via bridge: ok={ok}, keys={list(updates.keys())}")
-            return {"success": ok}
+            secret_map = {
+                "gemini_api_key": "GEMINI_API_KEY",
+                "groq_api_key": "GROQ_API_KEY",
+                "openrouter_api_key": "OPENROUTER_API_KEY",
+                "xai_api_key": "XAI_API_KEY",
+            }
+            env_updates = {}
+            for cfg_key, env_key in secret_map.items():
+                val = updates.pop(cfg_key, None)
+                if isinstance(val, str) and val.strip():
+                    env_updates[env_key] = val.strip()
+
+            env_ok = save_env_secrets(env_updates) if env_updates else True
+            ok = save_config_file(updates) if updates else True
+
+            if "always_on_top" in updates:
+                self._apply_always_on_top(bool(updates["always_on_top"]))
+
+            log(f"saved settings via bridge: ok={ok and env_ok}, keys={list(updates.keys())}, secrets={list(env_updates.keys())}")
+            return {"success": bool(ok and env_ok)}
         except Exception as e:
             log(f"save_settings error: {e}")
             return {"success": False, "error": str(e)}

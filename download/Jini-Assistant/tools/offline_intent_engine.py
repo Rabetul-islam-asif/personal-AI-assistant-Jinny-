@@ -159,7 +159,17 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
         return {"action": "get_class_changes"}
 
     if any(w in t for w in ("আজকে কী ক্লাস", "আজকের রুটিন", "আজকের ক্লাস", "কালকের ক্লাস", "কালকের রুটিন", "ক্লাস রুটিন", "রুটিন কী", "schedule", "routine", "today class", "classes today", "শিডিউল")):
-        day = "tomorrow" if "কাল" in t or "tomorrow" in t else "today"
+        is_yesterday = "গতকাল" in t or bool(re.search(r"\byesterday\b", t))
+        is_tomorrow = (
+            not is_yesterday
+            and (
+                bool(re.search(r"\btomorrow\b", t))
+                or "আগামীকাল" in t
+                or "কালকে" in t
+                or bool(re.search(r"(?:^|\s)কাল(?:\s|$|কের?)", t))
+            )
+        )
+        day = "tomorrow" if is_tomorrow else "today"
         return {"action": "get_routine", "day": day}
 
     # 6. Unread Emails
@@ -197,7 +207,27 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
         return {"action": "volume_mute"}
 
     # 12. Time & Date
-    if any(w in t for w in ("কয়টা বাজে", "সময় কত", "time", "current time", "what time", "কয়টা বাজে", "হোয়াট ইজ দ্য টাইম")):
+    if (
+        any(
+            w in t
+            for w in (
+                "কয়টা বাজে",
+                "কয়টা বাজে",
+                "সময় কত",
+                "সময় কত",
+                "এখন কয়টা",
+                "এখন কয়টা",
+                "current time",
+                "what time",
+                "what's the time",
+                "whats the time",
+                "tell me the time",
+                "time now",
+                "হোয়াট ইজ দ্য টাইম",
+            )
+        )
+        or re.fullmatch(r"[\s?!]*time[\s?!]*", t)
+    ):
         return {"action": "get_time"}
     if any(w in t for w in ("কী বার", "আজকে কি বার", "আজ কি বার", "আজকের তারিখ", "তারিখ কত", "what day", "what date", "today date")):
         return {"action": "get_date"}
@@ -210,18 +240,18 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
 
     # 14. App Launching / Closing
     app_patterns = [
-        (r"(নোটপ্যাড|notepad)", "notepad"),
-        (r"(ক্যালকুলেটর|calculator|calc)", "calculator"),
-        (r"(ক্রোম|chrome|ব্রাউজার|browser)", "chrome"),
-        (r"(টার্মিনাল|terminal|সিএমডি|cmd|powershell)", "cmd"),
-        (r"(ভিএসকোড|vscode|code)", "code"),
-        (r"(এক্সপ্লোরার|explorer|file manager)", "explorer"),
+        (r"(নোটপ্যাড|\bnotepad\b)", "notepad"),
+        (r"(ক্যালকুলেটর|\bcalculator\b|\bcalc\b)", "calculator"),
+        (r"(ক্রোম|\bchrome\b|ব্রাউজার|\bbrowser\b)", "chrome"),
+        (r"(টার্মিনাল|\bterminal\b|সিএমডি|\bcmd\b|\bpowershell\b)", "cmd"),
+        (r"(ভিএসকোড|\bvscode\b|\bvs\s*code\b|\b(?:open|launch|start|close|kill)\s+code\b)", "code"),
+        (r"(এক্সপ্লোরার|\bexplorer\b|\bfile manager\b)", "explorer"),
     ]
     for pattern, app_name in app_patterns:
         if re.search(pattern, t):
-            if any(w in t for w in ("খোলো", "ওপেন", "চালু", "open", "launch", "start")):
+            if any(w in t for w in ("খোলো", "ওপেন", "চালু")) or re.search(r"\b(open|launch|start)\b", t):
                 return {"action": "open_app", "app": app_name}
-            elif any(w in t for w in ("বন্ধ", "ক্লোজ", "close", "kill")):
+            elif any(w in t for w in ("বন্ধ", "ক্লোজ")) or re.search(r"\b(close|kill)\b", t):
                 return {"action": "close_app", "app": app_name}
 
     return None
@@ -284,7 +314,10 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
                 return "আকা, গুগল ক্লাসরুম এখনো সংযুক্ত করা হয়নি। tools/setup_classroom.py ফাইলটি চালিয়ে আপনার অ্যাকাউন্টটি যুক্ত করে নিন।"
             deadlines = res.get("deadlines", [])
             if deadlines:
-                items = [f"{d['title']} ({d.get('course', '')}) - শেষ সময় {d.get('due', '')}" for d in deadlines[:3]]
+                items = [
+                    f"{d['title']} ({d.get('course', '')}) - শেষ সময় {d.get('due_date') or d.get('due', '')}"
+                    for d in deadlines[:3]
+                ]
                 return "আকা, ক্লাসরুমে আপনার পেন্ডিং অ্যাসাইনমেন্ট: " + ", ".join(items)
             return "আকা, এই মুহূর্তে গুগল ক্লাসরুমে কোনো পেন্ডিং অ্যাসাইনমেন্ট বা ডেডলাইন নেই!"
         except Exception as e:
@@ -319,7 +352,7 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
             res = tool_read_unread_emails()
             if not res.get("configured", False):
                 return "আকা, ইমেইল ইন্টিগ্রেশন এখনো সেট করা হয়নি। .env ফাইলে EMAIL_ADDRESS ও পাসওয়ার্ড দিয়ে দিন।"
-            unread = res.get("unread_count", 0)
+            unread = res.get("count", res.get("unread_count", 0))
             if unread > 0:
                 return f"আকা, আপনার ইনবক্সে মোট {to_bn_digits(unread)}টি অপঠিত নতুন ইমেইল এসেছে!"
             return "আকা, আপনার ইনবক্স সম্পূর্ণ পরিষ্কার, কোনো অপঠিত নতুন ইমেইল নেই!"
@@ -373,8 +406,11 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
             results = res.get("results", [])
             if results:
                 top = results[0]
-                webbrowser.open(top.get("url", ""))
-                return f"আকা, ইন্টারনেটে পেয়েছি: {top.get('snippet', '')[:100]}... লিঙ্কটি ব্রাউজারে খুলে দিয়েছি!"
+                top_url = top.get("url", "")
+                if isinstance(top_url, str) and top_url.strip().lower().startswith(("http://", "https://")):
+                    webbrowser.open(top_url.strip())
+                    return f"আকা, ইন্টারনেটে পেয়েছি: {top.get('snippet', '')[:100]}... লিঙ্কটি ব্রাউজারে খুলে দিয়েছি!"
+                return f"আকা, ইন্টারনেটে পেয়েছি: {top.get('snippet', '')[:150]}"
             return f"আকা, '{query}' এর জন্য অনলাইনে কিছু তথ্য খুঁজে ব্রাউজার খুলে দিচ্ছি।"
         except Exception as e:
             return f"আকা, ওয়েব সার্চে সমস্যা হয়েছে: {e}"

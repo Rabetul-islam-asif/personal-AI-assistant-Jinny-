@@ -1,28 +1,28 @@
 {
   "openrouter": {
-    "academic": "meta-llama/llama-3.3-70b-instruct:free",
+    "academic": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     "general": "openrouter/free",
     "fallback_candidates": [
-      "meta-llama/llama-3.3-70b-instruct:free",
-      "deepseek/deepseek-r1:free",
-      "openrouter/free",
-      "google/gemini-2.0-flash-exp:free"
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "nvidia/nemotron-3.5-super-vl:free",
+      "nvidia/nemotron-3.5-lightning:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "google/gemma-4-31b-it:free"
     ],
-    "last_healed": null
+    "last_healed": "2026-11-14T18:49:59.819606+00:00"
   },
   "groq": {
-    "chat": "llama-3.1-8b-instant",
-    "academic": "llama-3.3-70b-versatile",
+    "chat": "qwen/qwen3.8-27b",
+    "academic": "qwen/qwen3.8-27b",
     "fallback_candidates": [
-      "llama-3.1-8b-instant",
-      "llama-3.3-70b-versatile",
-      "gemma2-9b-it"
+      "qwen/qwen3.8-27b"
     ],
-    "last_healed": null
+    "last_healed": "2026-11-14T18:49:59.389806+00:00"
   },
   "gemini": {
-    "vision": "gemini-2.5-flash",
-    "fallback": "gemini-2.0-flash",
+    "vision": "gemini-3.5-flash-lite",
+    "fallback": "gemini-flash-lite-latest",
     "last_healed": null
   }
 }

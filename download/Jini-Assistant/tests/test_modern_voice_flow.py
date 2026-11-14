@@ -1,18 +1,5 @@
-import os
-import sys
-import pytest
+from tools.turn_controller import is_backchannel, is_incomplete_thought, split_sentences
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if BASE_DIR not in sys.path:
-    sys.path.insert(0, BASE_DIR)
-
-from tools.turn_controller import (
-    TurnController,
-    TurnState,
-    is_backchannel,
-    is_incomplete_thought,
-    split_sentences
-)
 
 def test_backchannel_detection():
     assert is_backchannel("হুম") is True

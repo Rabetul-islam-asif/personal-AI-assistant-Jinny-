@@ -1,8 +1,5 @@
-import pytest
 from tools.messenger_tool import (
     MessengerManager,
-    tool_get_class_messenger_updates,
-    tool_summarize_messenger_announcements,
 )
 
 

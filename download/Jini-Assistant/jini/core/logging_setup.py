@@ -1,5 +1,6 @@
 """Project Jini logging and millisecond performance instrumentation."""
 
+import json
 import logging
 import os
 import time
@@ -21,6 +22,8 @@ if not _file_logger.handlers:
     _fh.setFormatter(logging.Formatter("%(asctime)s [jini] %(message)s"))
     _file_logger.addHandler(_fh)
 
+_PERF_JSONL_PATH = os.path.join(_LOG_DIR, "perf.jsonl")
+
 
 def log(msg):
     print(f"[jini] {msg}", flush=True)
@@ -33,24 +36,37 @@ def log(msg):
 class Perf:
     """Millisecond instrumentation per stage, one line per turn."""
 
-    def __init__(self):
+    def __init__(self, session_id=""):
+        self.session_id = session_id
         self.t0 = time.perf_counter()
-        self.marks = [self.t0]
-        self.names = []
+        self._last = self.t0
+        self.stages_ms = {}
 
     def lap(self, name):
         now = time.perf_counter()
-        if name in self.names:                      # repeated stage: accumulate
-            i = self.names.index(name)
-            self.marks[i + 1] = now
-        else:
-            self.names.append(name)
-            self.marks.append(now)
+        elapsed_ms = max(0.0, 1000.0 * (now - self._last))
+        self._last = now
+        self.stages_ms[name] = round(self.stages_ms.get(name, 0.0) + elapsed_ms, 1)
 
-    def stop(self):
+    def stop(self, extra=None):
         now = time.perf_counter()
-        parts = []
-        for i, name in enumerate(self.names):
-            parts.append(f"{name}={1000 * (self.marks[i + 1] - self.marks[i]):.0f}ms")
-        log(f"perf | {' '.join(parts)} | total={1000 * (now - self.t0):.0f}ms"
+        laps_ms = dict(self.stages_ms)
+        parts = [f"{name}={ms:.0f}ms" for name, ms in laps_ms.items()]
+        total_ms = round(1000 * (now - self.t0), 1)
+        log(f"perf | {' '.join(parts)} | total={total_ms:.0f}ms"
             "  (budgets: switch<=100 stt<=1500 tts<=1200 round<=4000)")
+
+        try:
+            record = {
+                "timestamp": time.time(),
+                "session_id": self.session_id,
+                "stages": laps_ms,
+                "total_ms": total_ms,
+            }
+            if extra and isinstance(extra, dict):
+                record.update(extra)
+            with open(_PERF_JSONL_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        return laps_ms

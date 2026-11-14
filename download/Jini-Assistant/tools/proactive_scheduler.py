@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import os
 import time
-import threading
 from datetime import datetime, timedelta
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,14 +28,17 @@ class ProactiveScheduler:
     def add_reminder(self, time_str: str, message: str) -> dict:
         """Add a custom reminder for today. Format: HH:MM (24-hour)."""
         clean_time = time_str.strip()
-        # Basic validation of HH:MM
+        # Strict validation of 24-hour HH:MM
         try:
             parts = clean_time.split(":")
-            if len(parts) == 2:
-                h, m = int(parts[0]), int(parts[1])
-                clean_time = f"{h:02d}:{m:02d}"
+            if len(parts) != 2:
+                raise ValueError("Expected HH:MM")
+            h, m = int(parts[0]), int(parts[1])
+            if not (0 <= h <= 23 and 0 <= m <= 59):
+                raise ValueError("Hour or minute out of range")
+            clean_time = f"{h:02d}:{m:02d}"
         except Exception:
-            return {"done": False, "why": "Invalid time format. Please provide HH:MM."}
+            return {"done": False, "why": "Invalid time format. Please provide HH:MM (00:00-23:59)."}
 
         reminder_obj = {
             "id": f"rem_{int(time.time())}",

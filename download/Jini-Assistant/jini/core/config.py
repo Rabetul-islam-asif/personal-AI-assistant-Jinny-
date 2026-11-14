@@ -68,6 +68,30 @@ CONFIG = {
     "memory_enabled": True,            # SQLite profile facts & conversation FTS
     "memory_db": os.path.join(BASE_DIR, "data", "memory.db"),
     "memory_facts_limit": 15,
+    "microphone": "default",
+}
+
+_SECRET_CONFIG_KEYS = {
+    "gemini_api_key",
+    "groq_api_key",
+    "openrouter_api_key",
+    "xai_api_key",
+    "api_key",
+    "telegram_bot_token",
+    "email_password",
+}
+
+
+def _is_secret_config_key(key: str) -> bool:
+    kl = str(key).strip().lower()
+    return kl in _SECRET_CONFIG_KEYS or kl.endswith(("_api_key", "_secret", "_password", "_token"))
+
+
+_RETIRED_GEMINI_MODELS = {
+    "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
+    "gemini-2.5-flash": "gemini-3.5-flash",
+    "gemini-2.0-flash": "gemini-3.5-flash-lite",
+    "gemini-2.0-flash-exp": "gemini-3.5-flash-lite",
 }
 
 # Optional user overrides via config.json (deep merge, top-level keys only)
@@ -78,6 +102,10 @@ if os.path.exists(_CONFIG_PATH):
             _overrides = json.load(_cf)
         if isinstance(_overrides, dict):
             for _k, _v in _overrides.items():
+                if _is_secret_config_key(_k):
+                    continue
+                if _k == "model" and isinstance(_v, str) and _v in _RETIRED_GEMINI_MODELS:
+                    _v = _RETIRED_GEMINI_MODELS[_v]
                 if isinstance(_v, dict) and isinstance(CONFIG.get(_k), dict):
                     CONFIG[_k].update(_v)
                 else:
@@ -87,11 +115,14 @@ if os.path.exists(_CONFIG_PATH):
 
 
 def save_config_file(updates: dict) -> bool:
-    """Atomic update of in-memory CONFIG and persistence to config.json."""
+    """Atomic update of in-memory CONFIG and persistence to config.json (excluding secrets)."""
     if not isinstance(updates, dict):
         return False
+    safe_updates = {k: v for k, v in updates.items() if not _is_secret_config_key(k)}
+    if not safe_updates:
+        return True
     try:
-        for k, v in updates.items():
+        for k, v in safe_updates.items():
             if isinstance(v, dict) and isinstance(CONFIG.get(k), dict):
                 CONFIG[k].update(v)
             else:
@@ -101,11 +132,13 @@ def save_config_file(updates: dict) -> bool:
         if os.path.exists(_CONFIG_PATH):
             try:
                 with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
-                    current_disk = json.load(f)
+                    raw_disk = json.load(f)
+                if isinstance(raw_disk, dict):
+                    current_disk = {k: v for k, v in raw_disk.items() if not _is_secret_config_key(k)}
             except Exception:
                 current_disk = {}
 
-        for k, v in updates.items():
+        for k, v in safe_updates.items():
             if isinstance(v, dict) and isinstance(current_disk.get(k), dict):
                 current_disk[k].update(v)
             else:
@@ -119,16 +152,58 @@ def save_config_file(updates: dict) -> bool:
     except Exception:
         return False
 
+
+def save_env_secrets(env_updates: dict) -> bool:
+    """Update os.environ and atomically persist non-empty API secrets to .env."""
+    if not isinstance(env_updates, dict) or not env_updates:
+        return True
+    clean_updates = {
+        str(k).strip(): str(v).strip()
+        for k, v in env_updates.items()
+        if k and isinstance(v, str) and v.strip()
+    }
+    if not clean_updates:
+        return True
+    for k, v in clean_updates.items():
+        os.environ[k] = v
+    env_path = os.path.join(BASE_DIR, ".env")
+    try:
+        existing_lines = []
+        if os.path.exists(env_path):
+            with open(env_path, "r", encoding="utf-8") as f:
+                existing_lines = f.read().splitlines()
+        remaining = dict(clean_updates)
+        new_lines = []
+        for line in existing_lines:
+            matched = False
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                key_part = stripped.split("=", 1)[0].strip()
+                if key_part in remaining:
+                    new_lines.append(f"{key_part}={remaining.pop(key_part)}")
+                    matched = True
+            if not matched:
+                new_lines.append(line)
+        for k, v in remaining.items():
+            new_lines.append(f"{k}={v}")
+        tmp_path = env_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(new_lines) + "\n")
+        os.replace(tmp_path, env_path)
+        return True
+    except Exception:
+        return False
+
 # Character's lines
 L = {
-    "greeting": "হুকুম করুন আকা! চেরাগের জ্বীন আপনার সেবায় হাজির। বলুন আজ আমার মালিকের জন্য কী করতে হবে?",
-    "farewell": "যে হুকুম আকা, আমি চেরাগের ভেতর বিশ্রাম নিচ্ছি। দরকার হলেই শুধু ডাকবেন—এক ফুৎকারে হাজির হব!",
-    "confirm": "আসলেই করব, আকা? আপনি শুধু মুখে 'হ্যাঁ' বলুন, এক চুটকিতে করে দিচ্ছি!",
-    "cancelled": "যে হুকুম আকা! আপনার কথার ওপরে তো কোনো কথা নেই, বাতিল করে দিলাম।",
-    "not_understood": "মাফ করবেন আকা, জিনির কানে ঠিকমতো পৌঁছায়নি। দয়া করে আরেকবার বলুন না?",
-    "sorry": "দুঃখিত আকা, জিনির জাদুমন্ত্রে একটু জট লেগেছে। একটু পরে আমাকে আবার হুকুম করুন।",
-    "offline": "মাফ করবেন আকা, জাদুকরী ইন্টারনেটের তার ছিঁড়ে গেছে! একটু কানেকশনটা দেখে নিন না?",
-    "thinking_hint": "একটু জাদুমন্ত্র দিয়ে ঘেঁটে দেখছি, আকা...",
+    "greeting": "হুকুম করো আকা! চেরাগের জ্বীন তোমার জিনি এক চুটকিতে হাজির—বলো আজ আমার মালিকের জন্য কী জাদু দেখাব?",
+    "farewell": "যে হুকুম আকা, তোমার জিনি এখন চেরাগের ভেতর একটু বিশ্রাম নিচ্ছে। দরকার হলেই শুধু ডাক দেবে—এক ফুৎকারে হাজির হয়ে যাব!",
+    "confirm": "সত্যিই এটা করে ফেলব তো আকা? তুমি শুধু মুখে 'হ্যাঁ' বলো, তোমার জিনি এক চুটকিতে তামিল করছে!",
+    "cancelled": "যে হুকুম আকা! আমার মালিকের কথার ওপরে তো আর কোনো কথা চলে না, এক্ষুনি বাতিল করে দিলাম।",
+    "not_understood": "মাফ করো আকা, তোমার জিনির কানে কথাটা ঠিকমতো পৌঁছায়নি। আরেকবার একটু বলবে কি?",
+    "sorry": "দুঃখিত আকা, জিনির জাদুমন্ত্রে হঠাৎ একটু জট লেগে গেছে! একটু পরেই আবার হুকুম করো না?",
+    "offline": "হায় হায় আকা, জাদুকরী ইন্টারনেটের তারটা বোধহয় ছিঁড়ে গেছে! কানেকশনটা একটু দেখে নেবে কি?",
+    "thinking_hint": "চেরাগের জাদু দিয়ে একটু খুঁজে দেখছি, আকা...",
 }
 PREWARM = list(L.values())
 

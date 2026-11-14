@@ -1,7 +1,7 @@
-import email
 from email.message import EmailMessage
-import pytest
+
 from tools.email_tool import EmailManager
+
 
 def test_validate_email_address():
     mgr = EmailManager()

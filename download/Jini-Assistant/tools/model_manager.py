@@ -9,21 +9,23 @@ Routes tasks to specialized free AI providers:
 from __future__ import annotations
 
 import os
-import re
 from enum import Enum
 from typing import Any, Dict, List, Optional
+
 import requests
 
 try:
     from tools.offline_intent_engine import parse_offline_intent
 except Exception:
-    parse_offline_intent = lambda t: None
+
+    def parse_offline_intent(text):
+        return None
 
 try:
     from tools.self_healing_engine import (
         SelfHealingEngine,
-        tool_run_system_self_diagnostic,
         tool_heal_model_registry,
+        tool_run_system_self_diagnostic,
     )
     self_healing_engine = SelfHealingEngine()
 except Exception:
@@ -72,8 +74,11 @@ ACADEMIC_KEYWORDS = (
 
 CHAT_KEYWORDS = (
     "কেমন আছো", "কেমন আছেন", "হ্যালো", "হাই", "ধন্যবাদ", "থ্যাংক ইউ",
-    "তুমি কে", "তোমার নাম কী", "জোকস", "মজার কিছু", "hello", "hi",
-    "how are you", "who are you", "thank you", "thanks", "tell a joke",
+    "তুমি কে", "তোমার নাম কী", "জোকস", "মজার কিছু", "কি করছো", "কী করছো",
+    "কি করছ", "কী করছ", "কি খবর", "কী খবর", "শুভ সকাল", "শুভ রাত্রি",
+    "hello", "hi", "how are you", "who are you", "what are you doing",
+    "what's up", "whats up", "how is it going", "good morning", "good night",
+    "thank you", "thanks", "tell a joke",
 )
 
 def classify_task(text: str) -> TaskType:
@@ -127,13 +132,13 @@ class ModelManager:
             "gemini": {
                 "configured": self.is_gemini_available(),
                 "role": "Multimodal Screen Vision & Bengali Speech",
-                "models": ["gemini-2.5-flash", "gemini-2.0-flash"],
+                "models": ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"],
                 "free_tier": "20-50 req/day",
             },
             "groq": {
                 "configured": self.is_groq_available(),
-                "role": "Ultra-Fast Reflex Chat & Smalltalk (500+ tok/s)",
-                "models": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "gemma2-9b-it"],
+                "role": "Primary Ultra-Fast Reflex Chat & Reasoning (500+ tok/s)",
+                "models": ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "qwen/qwen3.8-27b"],
                 "free_tier": "1,000 req/day",
             },
             "openrouter": {
@@ -278,12 +283,14 @@ class ModelManager:
         prompt: str,
         task: Optional[TaskType] = None,
         system_instruction: Optional[str] = None,
+        history: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         """
         Executes prompt on the most specialized provider with seamless auto-failover cascade.
         """
         assigned_task = task or classify_task(prompt)
-        messages = [{"role": "user", "content": prompt}]
+        messages: List[Dict[str, str]] = list(history) if history else []
+        messages.append({"role": "user", "content": prompt})
         errors = []
 
         # 0. Local deterministic instant resolution (0ms, 0 tokens)
@@ -302,28 +309,36 @@ class ModelManager:
                 except Exception as e:
                     errors.append(f"local execution failed: {e}")
 
-        # 1. Preferred provider order based on task
-        if assigned_task == TaskType.CHAT:
-            providers = ["groq", "xai", "openrouter", "gemini"]
-        elif assigned_task == TaskType.ACADEMIC:
-            providers = ["openrouter", "groq", "xai", "gemini"]
-        else:
-            providers = ["groq", "xai", "openrouter", "gemini"]
+        # 1. Preferred provider order (Groq primary fastest engine across tasks)
+        providers = ["groq", "openrouter", "gemini", "xai"]
 
         for prov in providers:
             if prov == "groq" and self.is_groq_available():
                 active_role = "academic" if assigned_task == TaskType.ACADEMIC else "chat"
+                default_gm = "llama-3.3-70b-versatile" if assigned_task == TaskType.ACADEMIC else "llama-3.1-8b-instant"
                 primary_gm = (
                     self_healing_engine.get_active_model("groq", active_role)
                     if self_healing_engine
-                    else ("llama-3.3-70b-versatile" if assigned_task == TaskType.ACADEMIC else "llama-3.1-8b-instant")
+                    else default_gm
                 )
                 extra_groq = self_healing_engine.get_fallback_candidates("groq") if self_healing_engine else []
-                candidate_groq_models = list(dict.fromkeys([primary_gm, *extra_groq, "llama-3.1-8b-instant"]))
+                bad_groq_substrings = ("gpt-oss", "orpheus", "whisper", "guard", "playai", "tts", "allam")
+                raw_groq_candidates = [
+                    primary_gm,
+                    default_gm,
+                    "llama-3.1-8b-instant",
+                    "llama-3.3-70b-versatile",
+                    "qwen/qwen3.8-27b",
+                    *extra_groq,
+                ]
+                candidate_groq_models = [
+                    m for m in dict.fromkeys(raw_groq_candidates)
+                    if m and not any(b in m.lower() for b in bad_groq_substrings)
+                ]
                 for gm in candidate_groq_models:
                     try:
                         text = self.query_groq(messages, model=gm, system=system_instruction)
-                        if text:
+                        if text and text.strip():
                             return {
                                 "text": text,
                                 "provider": "groq",
@@ -372,7 +387,7 @@ class ModelManager:
                     from google import genai
                     from google.genai import types as gtypes
                     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-                    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+                    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
                     resp = client.models.generate_content(
                         model=gemini_model,
                         contents=[prompt],
@@ -416,6 +431,7 @@ class ModelManager:
 
 
 _global_model_manager = ModelManager()
+model_manager = _global_model_manager
 
 def tool_get_model_status() -> Dict[str, Any]:
     """

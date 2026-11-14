@@ -1,7 +1,7 @@
-import os
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+
 from tools.setup_linkedin import setup_linkedin_credentials
+
 
 def test_setup_linkedin_credentials_success(tmp_path):
     env_file = tmp_path / ".env"

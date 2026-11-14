@@ -5,9 +5,9 @@ to detect cancellations, postponements, room changes, and online class links in 
 """
 from __future__ import annotations
 
+import json
 import os
 import re
-import json
 from datetime import datetime, timedelta
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -171,7 +171,6 @@ class RoutineManager:
         is_off_day = len(base_classes) == 0
 
         # Construct conversational summary
-        lines = []
         if is_off_day:
             summary = f"আকা, {day_name}বারে আপনার কোনো নির্ধারিত ক্লাস নেই। এটি ছুটির দিন।"
         else:

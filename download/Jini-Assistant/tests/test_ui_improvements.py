@@ -1,8 +1,6 @@
 import json
 import os
 import sys
-import tempfile
-import pytest
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
@@ -53,8 +51,8 @@ def test_save_config_file(monkeypatch, tmp_path):
 
 def test_window_geometry_robot_mode():
     """Verify window_geometry handles 'robot' mode correctly."""
-    from jini.ui.window import window_geometry
     from jini.core.config import CONFIG
+    from jini.ui.window import window_geometry
 
     rw = CONFIG["robot_window"]["w"]
     rh = CONFIG["robot_window"]["h"]

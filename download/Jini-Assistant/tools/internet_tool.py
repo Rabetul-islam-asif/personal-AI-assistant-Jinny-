@@ -8,10 +8,13 @@ Project Jini - Internet Intelligence Hub
 - Wikipedia Instant Knowledge Summary
 """
 from __future__ import annotations
+
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, List, Optional
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Dict, List
+
 import requests
 
 WMO_WEATHER_CODES_BN = {
@@ -196,20 +199,28 @@ def get_live_news(category: str = "tech", count: int = 5) -> Dict[str, Any]:
         try:
             hn_url = "https://hacker-news.firebaseio.com/v0/topstories.json"
             top_ids = requests.get(hn_url, headers=HEADERS, timeout=4).json()[:count]
-            for item_id in top_ids:
+
+            def _fetch_hn_item(item_id):
                 try:
                     item_url = f"https://hacker-news.firebaseio.com/v0/item/{item_id}.json"
                     item = requests.get(item_url, headers=HEADERS, timeout=3).json()
                     if item and "title" in item:
-                        articles.append({
+                        return {
                             "title": item["title"],
                             "url": item.get("url", f"https://news.ycombinator.com/item?id={item_id}"),
                             "score": item.get("score", 0),
                             "source": "Hacker News",
-                        })
+                        }
                 except Exception:
-                    continue
-        except Exception as e:
+                    return None
+                return None
+
+            if top_ids:
+                with ThreadPoolExecutor(max_workers=min(8, len(top_ids))) as pool:
+                    for parsed in pool.map(_fetch_hn_item, top_ids):
+                        if parsed is not None:
+                            articles.append(parsed)
+        except Exception:
             pass
 
         if not articles:
@@ -328,7 +339,7 @@ def search_web(query: str, max_results: int = 5) -> Dict[str, Any]:
                     "snippet": _clean_text(r.get("body", "")),
                     "url": r.get("href", ""),
                 })
-    except Exception as e:
+    except Exception:
         # Fallback to DuckDuckGo instant answer or HTML API if library hits transient block
         try:
             ia_url = f"https://api.duckduckgo.com/?q={urllib.parse.quote(clean_q)}&format=json&no_html=1&skip_disambig=1"
@@ -392,7 +403,7 @@ def lookup_wikipedia(topic: str, language: str = "bn") -> Dict[str, Any]:
         elif lang == "bn":
             # Fallback to English if Bengali page not found
             return lookup_wikipedia(clean_top, language="en")
-    except Exception as e:
+    except Exception:
         pass
 
     return {

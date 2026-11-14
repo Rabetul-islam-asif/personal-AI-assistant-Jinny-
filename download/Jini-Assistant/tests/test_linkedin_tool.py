@@ -1,11 +1,11 @@
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+
 from tools.linkedin_tool import (
     LinkedInManager,
     tool_draft_linkedin_post,
     tool_publish_linkedin_post,
-    tool_get_linkedin_status,
 )
+
 
 def test_linkedin_is_configured():
     mgr = LinkedInManager(access_token="test_token", person_urn="urn:li:person:123")

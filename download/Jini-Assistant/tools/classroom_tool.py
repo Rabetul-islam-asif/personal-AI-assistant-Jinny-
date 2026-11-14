@@ -1,7 +1,6 @@
 import datetime
 import os
 import re
-from typing import Optional
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN_PATH = os.path.join(BASE_DIR, "token_classroom.json")
@@ -28,8 +27,8 @@ class ClassroomManager:
             return self._service
         if not self.is_configured():
             return None
-        from google.oauth2.credentials import Credentials
         from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
 
         creds = Credentials.from_authorized_user_file(self.token_path, SCOPES)
@@ -99,7 +98,7 @@ class ClassroomManager:
                     links.append(link_url)
             found_in_text = meet_re.findall(text)
             all_links = list(set(links + found_in_text))
-            has_meet = any("meet.google.com" in l or "zoom.us" in l for l in all_links)
+            has_meet = any("meet.google.com" in link or "zoom.us" in link for link in all_links)
 
             parsed.append({
                 "course": course_name,
@@ -107,7 +106,7 @@ class ClassroomManager:
                 "creation_time": a.get("creationTime", ""),
                 "has_meeting_link": has_meet,
                 "meeting_links": [
-                    l for l in all_links if "meet.google" in l or "zoom.us" in l
+                    link for link in all_links if "meet.google" in link or "zoom.us" in link
                 ],
             })
         return parsed

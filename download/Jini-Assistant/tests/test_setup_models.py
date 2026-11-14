@@ -1,14 +1,14 @@
 """
 Unit tests for Model Setup Wizard (tools/setup_models.py)
 """
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 from tools.setup_models import (
+    save_keys_to_env,
     verify_groq_key,
     verify_openrouter_key,
-    save_keys_to_env,
 )
+
 
 @patch("requests.post")
 def test_verify_groq_key(mock_post):

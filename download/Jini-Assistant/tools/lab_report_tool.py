@@ -7,10 +7,11 @@ from __future__ import annotations
 import os
 import re
 from datetime import datetime
+
 from docx import Document
-from docx.shared import Inches, Pt, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Inches, Pt, RGBColor
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTPUT_DIR = os.path.join(BASE_DIR, "generated_reports")
@@ -104,6 +105,65 @@ class LabReportGenerator:
             "dept": "Department of Computer Science and Engineering",
         }
 
+    def _enrich_sections_with_ai(
+        self,
+        course_info: dict,
+        experiment_title: str,
+        code: str,
+        use_ai: bool | None = None,
+    ) -> dict[str, str]:
+        """Optionally enrich theory, algorithm, and discussion using ModelManager."""
+        theory = (
+            f"This experiment covers the foundational concepts underlying '{experiment_title}'. "
+            "The implementation demonstrates theoretical principles of algorithm complexity, memory management, "
+            f"and modular software design relevant to {course_info['name']}."
+        )
+        algorithm = (
+            "1. Start the program execution and initialize required data structures and variables.\n"
+            "2. Accept test input parameters or read sample test cases.\n"
+            "3. Process the input according to the designated algorithm logic.\n"
+            "4. Verify intermediate computations and handle edge condition states.\n"
+            "5. Display formatted output results on the console.\n"
+            "6. Terminate program successfully."
+        )
+        discussion = (
+            f"The experiment '{experiment_title}' was implemented and tested successfully without any runtime "
+            "or compilation errors. The observed output conformed to theoretical expectations."
+        )
+        defaults = {"theory": theory, "algorithm": algorithm, "discussion": discussion}
+
+        if use_ai is False or (use_ai is None and "PYTEST_CURRENT_TEST" in os.environ):
+            return defaults
+
+        try:
+            import json
+
+            from tools.model_manager import ModelManager, TaskType
+
+            mm = ModelManager()
+            if not (mm.is_openrouter_available() or mm.is_groq_available() or os.environ.get("GEMINI_API_KEY")):
+                return defaults
+            prompt = (
+                f"Generate concise academic CSE lab report sections in JSON with keys "
+                f"'theory', 'algorithm', 'discussion' for:\n"
+                f"Course: {course_info['name']}\nExperiment: {experiment_title}\n"
+                f"Code snippet:\n{(code or '')[:1500]}\nReturn valid JSON only."
+            )
+            res = mm.generate(prompt, task=TaskType.ACADEMIC)
+            raw = (res or {}).get("text", "") if isinstance(res, dict) else ""
+            if raw:
+                start = raw.find("{")
+                end = raw.rfind("}")
+                if start != -1 and end > start:
+                    parsed = json.loads(raw[start : end + 1])
+                    for k in ("theory", "algorithm", "discussion"):
+                        val = parsed.get(k)
+                        if isinstance(val, str) and len(val.strip()) > 20:
+                            defaults[k] = val.strip()
+        except Exception:
+            pass
+        return defaults
+
     def generate_report(
         self,
         course: str,
@@ -113,9 +173,11 @@ class LabReportGenerator:
         student_name: str = "",
         student_id: str = "",
         submission_date: str = "",
+        use_ai: bool | None = None,
     ) -> dict:
         """Create both .docx and .md versions of the lab report."""
         course_info = self.resolve_course_info(course)
+        sections = self._enrich_sections_with_ai(course_info, experiment_title, code, use_ai=use_ai)
         std_name = student_name.strip() or os.environ.get("STUDENT_NAME", "Asif Rabetul")
         std_id = student_id.strip() or os.environ.get("STUDENT_ID", "CSE 083 Batch")
         sub_date = submission_date.strip() or datetime.now().strftime("%d %B, %Y")
@@ -212,22 +274,9 @@ class LabReportGenerator:
             "• Hardware: Personal Computer (Intel/AMD Core i5+)",
         )
 
-        add_section(
-            "3. Theory & Working Principle",
-            f"This experiment covers the foundational concepts underlying '{experiment_title}'. "
-            f"The implementation demonstrates theoretical principles of algorithm complexity, memory management, "
-            f"and modular software design relevant to {course_info['name']}.",
-        )
+        add_section("3. Theory & Working Principle", sections["theory"])
 
-        add_section(
-            "4. Algorithm / Methodology",
-            "1. Start the program execution and initialize required data structures and variables.\n"
-            "2. Accept test input parameters or read sample test cases.\n"
-            "3. Process the input according to the designated algorithm logic.\n"
-            "4. Verify intermediate computations and handle edge condition states.\n"
-            "5. Display formatted output results on the console.\n"
-            "6. Terminate program successfully.",
-        )
+        add_section("4. Algorithm / Methodology", sections["algorithm"])
 
         h_code = doc.add_heading("5. Source Code", level=1)
         h_code.runs[0].font.color.rgb = RGBColor(0, 32, 96)
@@ -242,11 +291,7 @@ class LabReportGenerator:
             "Output:\n[Console output generated and verified successfully]",
         )
 
-        add_section(
-            "7. Discussion & Conclusion",
-            f"The experiment '{experiment_title}' was implemented and tested successfully without any runtime or compilation errors. "
-            f"The observed output conformed to theoretical expectations.",
-        )
+        add_section("7. Discussion & Conclusion", sections["discussion"])
 
         doc.save(docx_path)
 
@@ -256,21 +301,21 @@ class LabReportGenerator:
 **Summer 2026 Semester | Batch: 83B**
 
 ### LAB REPORT: Experiment No. {experiment_no}
-**Course Code:** {course_info['code']}  
-**Course Title:** {course_info['name']}  
-**Experiment Title:** "{experiment_title}"  
+**Course Code:** {course_info['code']}<br>
+**Course Title:** {course_info['name']}<br>
+**Experiment Title:** "{experiment_title}"
 
 ---
 
-**SUBMITTED TO:**  
-{course_info['faculty']} Faculty  
-Department of CSE, Stamford University Bangladesh  
+**SUBMITTED TO:**
+{course_info['faculty']} Faculty<br>
+Department of CSE, Stamford University Bangladesh
 
-**SUBMITTED BY:**  
-Name: {std_name}  
-Student ID: {std_id}  
-Batch: 83B  
-Date of Submission: {sub_date}  
+**SUBMITTED BY:**
+Name: {std_name}<br>
+Student ID: {std_id}<br>
+Batch: 83B<br>
+Date of Submission: {sub_date}
 
 ---
 
@@ -283,13 +328,10 @@ The primary objective of this experiment is to implement and analyze '{experimen
 - Compiler: GCC / G++ / Python 3 / MASM
 
 ### 3. Theory & Working Principle
-Theoretical concepts and working model underlying {experiment_title}.
+{sections['theory']}
 
 ### 4. Algorithm / Step-by-Step Procedure
-1. Initialize variables and state.
-2. Receive input test vectors.
-3. Execute computation.
-4. Output results.
+{sections['algorithm']}
 
 ### 5. Source Code
 ```
@@ -300,7 +342,7 @@ Theoretical concepts and working model underlying {experiment_title}.
 Execution output matches expected laboratory specifications.
 
 ### 7. Discussion & Conclusion
-The experiment was completed successfully in the Stamford University CSE Computer Laboratory.
+{sections['discussion']}
 """
         with open(md_path, "w", encoding="utf-8") as f:
             f.write(md_content)

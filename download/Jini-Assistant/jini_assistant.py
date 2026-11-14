@@ -11,7 +11,6 @@ Modularized architecture with backward-compatible facade:
 """
 
 import io
-import json
 import os
 import queue
 import re
@@ -20,53 +19,21 @@ import sys
 import threading
 import time
 
-# ----------------------------------------------------------------- Single instance mutex
-_SINGLE_INSTANCE_MUTEX = None
-if sys.platform == "win32" and "pytest" not in sys.modules and "PYTEST_CURRENT_TEST" not in os.environ and not any("pytest" in arg for arg in sys.argv):
-    try:
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("project.jini.ai.assistant.v2")
-        kernel32 = ctypes.windll.kernel32
-        _SINGLE_INSTANCE_MUTEX = kernel32.CreateMutexW(None, False, "ProjectJini_SingleInstance_Mutex")
-        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-            user32 = ctypes.windll.user32
-            hwnd = user32.FindWindowW(None, "Jini")
-            if hwnd:
-                user32.ShowWindow(hwnd, 9)
-                user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)
-                user32.SetForegroundWindow(hwnd)
-            sys.exit(0)
-    except Exception:
-        pass
-
-# ----------------------------------------------------------------- Core & Config Exports
-from jini.core.config import (
-    ASSETS,
-    BASE_DIR,
-    CONFIG,
-    EXIT_PHRASES,
-    L,
-    PREWARM,
-    TTS_CACHE,
-    YES_WORDS,
-    _CONFIG_PATH,
-    _load_env_fallback,
-    save_config_file,
-)
-from jini.core.logging_setup import (
-    Perf,
-    _LOG_DIR,
-    _file_logger,
-    log,
-)
-
-# ----------------------------------------------------------------- Audio Exports
+# ----------------------------------------------------------------- Backward-Compatible Facade Exports
 from jini.audio.stt import (
-    BANGLISH_PRIME_PROMPT,
+    BANGLISH_PRIME_PROMPT as BANGLISH_PRIME_PROMPT,
+)
+from jini.audio.stt import (
     transcribe,
-    transcribe_gemini,
-    transcribe_google,
-    transcribe_groq,
+)
+from jini.audio.stt import (
+    transcribe_gemini as transcribe_gemini,
+)
+from jini.audio.stt import (
+    transcribe_google as transcribe_google,
+)
+from jini.audio.stt import (
+    transcribe_groq as transcribe_groq,
 )
 from jini.audio.tts import (
     TTSEngine,
@@ -74,40 +41,134 @@ from jini.audio.tts import (
     speak_line,
 )
 from jini.audio.wake import (
-    CloudWake,
-    LocalWake,
+    CloudWake as CloudWake,
+)
+from jini.audio.wake import (
+    LocalWake as LocalWake,
+)
+from jini.audio.wake import (
     build_wake,
 )
-
-# ----------------------------------------------------------------- Brain & Client Exports
 from jini.brain.client import (
-    _client,
-    _client_cached_key,
-    _client_lock,
+    _client as _client,
+)
+from jini.brain.client import (
+    _client_cached_key as _client_cached_key,
+)
+from jini.brain.client import (
+    _client_lock as _client_lock,
+)
+from jini.brain.client import (
     brain_available,
-    disable_afc,
     genai_client,
 )
+from jini.brain.client import (
+    disable_afc as disable_afc,
+)
 from jini.brain.engine import (
-    CONFIRMED_ACTIONS,
-    SYSTEM_PROMPT,
+    CONFIRMED_ACTIONS as CONFIRMED_ACTIONS,
+)
+from jini.brain.engine import (
+    SYSTEM_PROMPT as SYSTEM_PROMPT,
+)
+from jini.brain.engine import (
     Brain,
 )
-
-# ----------------------------------------------------------------- UI & Window Exports
+from jini.core.config import (
+    _CONFIG_PATH as _CONFIG_PATH,
+)
+from jini.core.config import (
+    ASSETS,
+    BASE_DIR,
+    CONFIG,
+    EXIT_PHRASES,
+    L,
+)
+from jini.core.config import (
+    PREWARM as PREWARM,
+)
+from jini.core.config import (
+    TTS_CACHE as TTS_CACHE,
+)
+from jini.core.config import (
+    YES_WORDS as YES_WORDS,
+)
+from jini.core.config import (
+    _load_env_fallback as _load_env_fallback,
+)
+from jini.core.config import (
+    save_config_file as save_config_file,
+)
+from jini.core.logging_setup import (
+    _LOG_DIR as _LOG_DIR,
+)
+from jini.core.logging_setup import (
+    Perf,
+    log,
+)
+from jini.core.logging_setup import (
+    _file_logger as _file_logger,
+)
 from jini.ui.bridge import (
     JiniBridge,
     Overlay,
 )
 from jini.ui.window import (
-    _cursor_working_area,
+    _cursor_working_area as _cursor_working_area,
+)
+from jini.ui.window import (
     configure_native_window,
     make_window,
-    screen_size,
     start_hotkey,
     start_tray,
-    window_geometry,
 )
+from jini.ui.window import (
+    screen_size as screen_size,
+)
+from jini.ui.window import (
+    window_geometry as window_geometry,
+)
+
+# ----------------------------------------------------------------- Module registration & single-instance mutex
+# Ensure running as `python jini_assistant.py` (__main__) still exposes sys.modules["jini_assistant"].
+sys.modules.setdefault("jini_assistant", sys.modules[__name__])
+
+_SINGLE_INSTANCE_MUTEX = None
+_MUTEX_ACQUIRED = False
+
+
+def _acquire_single_instance_mutex():
+    """Acquire the Windows single-instance mutex once when launched interactively."""
+    global _SINGLE_INSTANCE_MUTEX, _MUTEX_ACQUIRED
+    if _MUTEX_ACQUIRED:
+        return
+    if (
+        sys.platform != "win32"
+        or "pytest" in sys.modules
+        or "PYTEST_CURRENT_TEST" in os.environ
+        or any("pytest" in arg for arg in sys.argv)
+    ):
+        return
+    already_exists = False
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("project.jini.ai.assistant.v2")
+        kernel32 = ctypes.windll.kernel32
+        _SINGLE_INSTANCE_MUTEX = kernel32.CreateMutexW(None, False, "ProjectJini_SingleInstance_Mutex")
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            already_exists = True
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, "Jini")
+            if hwnd:
+                user32.ShowWindow(hwnd, 9)
+                user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)
+                user32.SetForegroundWindow(hwnd)
+        else:
+            _MUTEX_ACQUIRED = True
+    except Exception:
+        pass
+    if already_exists:
+        sys.exit(0)
 
 # ----------------------------------------------------------------- Optional 3rd party libs
 try:
@@ -177,7 +238,7 @@ def tool_control_applications(app_name: str, action: str = "open") -> dict:
         subprocess.run(["cmd", "/c", "start", "", name], shell=False)
         return {"done": True, "app": name, "action": action}
     try:
-        import AppOpener                       # best app matching when present
+        import AppOpener  # best app matching when present
         if action == "close":
             AppOpener.close(name, match_depth=2, throw_error=False, output=False)
         else:
@@ -252,8 +313,8 @@ def tool_system_power_and_shell(action: str, command: str = "") -> dict:
             is_safe, reason = validate_shell_command(command)
             if not is_safe:
                 return {"done": False, "why": reason}
-        except Exception:
-            pass
+        except Exception as exc:
+            return {"done": False, "why": f"Shell validator failed: {exc}"}
         out = subprocess.run(
             ["powershell", "-NoProfile", "-Command", command],
             capture_output=True, text=True, timeout=25
@@ -273,8 +334,14 @@ def tool_look_at_screen(question: str) -> dict:
     except Exception as e:
         return {"done": False, "why": f"screen capture unavailable: {e}"}
     try:
+        raw_m = str(CONFIG.get("model", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite")
+        vision_model = (
+            "gemini-3.5-flash-lite"
+            if raw_m.startswith("groq:") or raw_m.startswith("gemini-2.")
+            else raw_m
+        )
         r = genai_client().models.generate_content(
-            model=CONFIG["model"],
+            model=vision_model,
             contents=[
                 gtypes.Part.from_bytes(data=buf.getvalue(), mime_type="image/png"),
                 f"Look at this screenshot and answer in Bengali, briefly: {question}"
@@ -309,8 +376,8 @@ except Exception:
 try:
     from tools.linkedin_tool import (
         tool_draft_linkedin_post,
-        tool_publish_linkedin_post,
         tool_get_linkedin_status,
+        tool_publish_linkedin_post,
     )
 except Exception:
     tool_draft_linkedin_post = None
@@ -333,8 +400,8 @@ except Exception:
 
 try:
     from tools.routine_tool import (
-        tool_get_today_class_schedule,
         tool_check_class_changes,
+        tool_get_today_class_schedule,
     )
 except Exception:
     tool_get_today_class_schedule = None
@@ -342,8 +409,8 @@ except Exception:
 
 try:
     from tools.telegram_bridge import (
-        tool_send_telegram_message,
         tool_get_telegram_status,
+        tool_send_telegram_message,
     )
 except Exception:
     tool_send_telegram_message = None
@@ -356,9 +423,9 @@ except Exception:
 
 try:
     from tools.proactive_scheduler import (
-        tool_set_voice_reminder,
-        tool_get_active_reminders,
         tool_check_upcoming_departure_alerts,
+        tool_get_active_reminders,
+        tool_set_voice_reminder,
     )
 except Exception:
     tool_set_voice_reminder = None
@@ -367,10 +434,10 @@ except Exception:
 
 try:
     from tools.internet_tool import (
-        tool_get_weather,
         tool_get_live_news,
-        tool_search_web,
+        tool_get_weather,
         tool_lookup_wikipedia,
+        tool_search_web,
     )
 except Exception:
     tool_get_weather = None
@@ -380,26 +447,30 @@ except Exception:
 
 try:
     from tools.turn_controller import (
+        BargeInListener,
         TurnController,
         TurnState,
-        BargeInListener,
-        split_sentences,
         is_backchannel,
         is_incomplete_thought,
+        split_sentences,
     )
 except Exception:
     TurnController = None
     TurnState = None
     BargeInListener = None
     split_sentences = None
-    is_backchannel = lambda x: False
-    is_incomplete_thought = lambda x: False
+
+    def is_backchannel(x):
+        return False
+
+    def is_incomplete_thought(x):
+        return False
 
 try:
     from tools.offline_intent_engine import (
-        parse_offline_intent,
-        execute_offline_intent,
         classify_model_error,
+        execute_offline_intent,
+        parse_offline_intent,
     )
 except Exception:
     parse_offline_intent = None
@@ -412,8 +483,8 @@ try:
         TaskType,
         classify_task,
         tool_get_model_status,
-        tool_run_system_self_diagnostic,
         tool_heal_model_registry,
+        tool_run_system_self_diagnostic,
     )
     model_manager = ModelManager()
 except Exception:
@@ -424,6 +495,24 @@ except Exception:
     tool_run_system_self_diagnostic = None
     tool_heal_model_registry = None
     model_manager = None
+
+try:
+    from tools.memory_store import (
+        tool_recall_past_conversations,
+        tool_remember_user_fact,
+    )
+except Exception:
+    tool_remember_user_fact = None
+    tool_recall_past_conversations = None
+
+try:
+    from tools.ui_automation import (
+        tool_focus_window,
+        tool_list_open_windows,
+    )
+except Exception:
+    tool_focus_window = None
+    tool_list_open_windows = None
 
 
 TOOL_FUNCTIONS = [
@@ -457,6 +546,10 @@ if tool_get_model_status:
     TOOL_FUNCTIONS.append(tool_get_model_status)
 if tool_run_system_self_diagnostic:
     TOOL_FUNCTIONS.extend([tool_run_system_self_diagnostic, tool_heal_model_registry])
+if tool_remember_user_fact:
+    TOOL_FUNCTIONS.extend([tool_remember_user_fact, tool_recall_past_conversations])
+if tool_focus_window:
+    TOOL_FUNCTIONS.extend([tool_focus_window, tool_list_open_windows])
 
 TOOLS = {fn.__name__: fn for fn in TOOL_FUNCTIONS}
 for fn in TOOL_FUNCTIONS:
@@ -522,7 +615,7 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
                     time.sleep(5)
         threading.Thread(target=console_reader, daemon=True).start()
 
-    brain = Brain() if brain_available() else None
+    brain = Brain(tools=TOOLS, tool_functions=TOOL_FUNCTIONS) if brain_available() else None
     if brain is None:
         log("brain disabled: set GEMINI_API_KEY (setx GEMINI_API_KEY \"key\")")
 
@@ -530,11 +623,15 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
 
     def alert_poller():
         while not stop_event.is_set():
-            time.sleep(60)
+            if stop_event.wait(15):
+                break
             try:
                 from tools.proactive_scheduler import _scheduler
-                alerts = _scheduler.check_departure_alerts()
-                for a in (alerts or []):
+                alerts = list(_scheduler.check_departure_alerts() or [])
+                for r in (_scheduler.check_due_reminders() or []):
+                    if isinstance(r, dict) and r.get("message"):
+                        alerts.append({"message": f"আকা, আপনার রিমাইন্ডারের সময় হয়েছে: {r['message']}"})
+                for a in alerts:
                     msg = a.get("message") if isinstance(a, dict) else None
                     if msg and msg not in pending_alerts:
                         pending_alerts.append(msg)
@@ -544,6 +641,13 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
                 log(f"alert poller error: {e.__class__.__name__}: {e}")
 
     threading.Thread(target=alert_poller, daemon=True, name="AlertPoller").start()
+
+    try:
+        from tools.telegram_bridge import _telegram_bridge
+        if _telegram_bridge.start_polling(stop_event):
+            log("telegram command poller started")
+    except Exception as e:
+        log(f"telegram poller skipped: {e.__class__.__name__}: {e}")
 
     voice_hit = threading.Event()
 
@@ -696,7 +800,10 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
                     reply = execute_offline_intent(intent)
                 else:
                     reply = "আকা, ক্লাউড এআই ব্রেন সংযোগ নেই, তবে লোকাল পিসি ও ক্লাস রুটিনের মতো অফলাইন কমান্ড আমি চালাতে পারছি!"
+                perf.lap("offline")
                 speak(reply)
+                perf.lap("speak")
+                perf.stop({"mode": "offline"})
                 continue
             perf.lap("stt")
             overlay.set_state("thinking", L["thinking_hint"])
@@ -760,6 +867,7 @@ def on_window_loaded(overlay, session_active, wake_event):
 
 
 def main():
+    _acquire_single_instance_mutex()
     log("boot")
     quick_self_check()
     try:

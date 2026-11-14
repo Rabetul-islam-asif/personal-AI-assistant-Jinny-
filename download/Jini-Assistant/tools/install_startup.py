@@ -38,7 +38,6 @@ def shortcut_path():
 
 def install():
     try:
-        import winreg
         from win32com.client import Dispatch  # needs pywin32
     except ImportError:
         print("pywin32 is required:  pip install pywin32")

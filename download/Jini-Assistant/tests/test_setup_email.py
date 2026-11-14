@@ -1,5 +1,5 @@
-import pytest
 from tools.setup_email import validate_app_password_format
+
 
 def test_validate_app_password_format():
     # Google App Passwords are 16 alphanumeric characters (often grouped in 4s)

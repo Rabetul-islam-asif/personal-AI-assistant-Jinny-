@@ -1,6 +1,6 @@
-import pytest
-from unittest.mock import patch, MagicMock
-from tools.briefing_tool import tool_get_all_today_updates, BriefingManager
+from unittest.mock import patch
+
+from tools.briefing_tool import BriefingManager, tool_get_all_today_updates
 
 
 def test_briefing_manager_aggregate():

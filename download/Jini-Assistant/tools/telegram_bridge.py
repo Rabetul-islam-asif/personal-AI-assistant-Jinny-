@@ -4,9 +4,11 @@ and bidirectional command & conversation handling via Telegram Bot API.
 """
 from __future__ import annotations
 
-import os
 import io
-import json
+import os
+import threading
+import time
+
 import requests
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,6 +42,10 @@ class TelegramBridge:
     BASE_URL = "https://api.telegram.org/bot"
 
     def __init__(self, bot_token: str | None = None, chat_id: str | None = None):
+        self._use_env_token = bot_token is None
+        self._use_env_chat_id = chat_id is None
+        self._poll_thread = None
+        self._update_offset = None
         self.bot_token = (
             bot_token if bot_token is not None else os.environ.get("TELEGRAM_BOT_TOKEN", "")
         ).strip()
@@ -47,11 +53,19 @@ class TelegramBridge:
             chat_id if chat_id is not None else os.environ.get("TELEGRAM_CHAT_ID", "")
         ).strip()
 
+    def _refresh_from_env(self):
+        if self._use_env_token:
+            self.bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        if self._use_env_chat_id:
+            self.chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+
     def is_configured(self) -> bool:
         """Returns True if bot token and master chat ID are present."""
+        self._refresh_from_env()
         return bool(self.bot_token and self.chat_id)
 
     def _url(self, method: str) -> str:
+        self._refresh_from_env()
         return f"{self.BASE_URL}{self.bot_token}/{method}"
 
     def send_message(self, text: str, parse_mode: str = "Markdown", target_chat_id: str | None = None) -> dict:
@@ -132,6 +146,7 @@ class TelegramBridge:
 
     def handle_command(self, cmd_text: str, sender_chat_id: int | str) -> str:
         """Process remote commands sent from smartphone."""
+        self._refresh_from_env()
         # Security Guard: Only the master can control Jini
         if str(sender_chat_id).strip() != str(self.chat_id).strip():
             return "⛔ Unauthorized access. You are not registered as the master of this Jini instance."
@@ -197,11 +212,57 @@ class TelegramBridge:
         # General inquiry routed to Brain
         try:
             import jini_assistant
-            brain = jini_assistant.Brain()
+            brain = jini_assistant.Brain(
+                tools=getattr(jini_assistant, "TOOLS", None),
+                tool_functions=getattr(jini_assistant, "TOOL_FUNCTIONS", None),
+            )
             reply = brain.ask(text, lambda t: None, lambda **k: None)
             return reply or "আকা, আমি বিষয়টি বুঝতে পেরেছি।"
         except Exception:
             return f"আকা, আপনার বার্তা গৃহীত হয়েছে: '{text}'"
+
+    def start_polling(self, stop_event: threading.Event | None = None) -> bool:
+        """Start background daemon poller for incoming Telegram commands."""
+        if not self.is_configured():
+            return False
+        if self._poll_thread is not None and self._poll_thread.is_alive():
+            return True
+
+        def _poll_loop():
+            while not (stop_event and stop_event.is_set()):
+                if not self.is_configured():
+                    if stop_event:
+                        stop_event.wait(10)
+                    else:
+                        time.sleep(10)
+                    continue
+                try:
+                    params: dict[str, object] = {"timeout": 20}
+                    if self._update_offset is not None:
+                        params["offset"] = self._update_offset
+                    resp = requests.get(self._url("getUpdates"), params=params, timeout=25)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        for upd in data.get("result", []):
+                            uid = upd.get("update_id")
+                            if isinstance(uid, int):
+                                self._update_offset = uid + 1
+                            msg = upd.get("message") or upd.get("edited_message") or {}
+                            text = (msg.get("text") or "").strip()
+                            sender_id = (msg.get("chat") or {}).get("id")
+                            if text and sender_id is not None:
+                                reply = self.handle_command(text, sender_id)
+                                if reply:
+                                    self.send_message(reply, target_chat_id=str(sender_id))
+                except Exception:
+                    if stop_event:
+                        stop_event.wait(5)
+                    else:
+                        time.sleep(5)
+
+        self._poll_thread = threading.Thread(target=_poll_loop, daemon=True, name="TelegramPoller")
+        self._poll_thread.start()
+        return True
 
 
 _telegram_bridge = TelegramBridge()

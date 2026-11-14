@@ -1,11 +1,9 @@
-import pytest
-from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
+from unittest.mock import patch
+
 from tools.proactive_scheduler import (
     ProactiveScheduler,
     tool_set_voice_reminder,
-    tool_get_active_reminders,
-    tool_check_upcoming_departure_alerts,
 )
 
 

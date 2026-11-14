@@ -1,5 +1,5 @@
-import pytest
 from tools.classroom_tool import ClassroomManager
+
 
 def test_filter_unsubmitted_deadlines():
     mgr = ClassroomManager(base_dir=".")

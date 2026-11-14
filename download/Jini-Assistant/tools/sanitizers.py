@@ -19,6 +19,15 @@ DISALLOWED_SHELL_PATTERNS = [
     re.compile(r"\b(Invoke-Expression|iex)\b.*(DownloadString|irm|iwr|http)", re.IGNORECASE),
     re.compile(r"\b(bcdedit|diskpart)\b", re.IGNORECASE),
     re.compile(r"\bSet-ExecutionPolicy\s+(Unrestricted|Bypass)\b", re.IGNORECASE),
+    re.compile(r"(?:^|\s)-(?:enc|encodedcommand)\b", re.IGNORECASE),
+    re.compile(r"\b(?:powershell|pwsh)(?:\.exe)?\b.*\s-(?:e|ec|en|enc[a-z]*)\b", re.IGNORECASE),
+    re.compile(r"\b(?:Start-Process|saps|Stop-Process|spps|Invoke-Command|icm)\b", re.IGNORECASE),
+    re.compile(r"\[\s*System\s*\.\s*(?:IO|Diagnostics\s*\.\s*Process)\b", re.IGNORECASE),
+    re.compile(r"\breg(?:\.exe)?\s+delete\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:Clear-Content|Set-Content)\b.*(?:\b[a-zA-Z]:|\bWindows\b|\bSystem32\b|\bProgram\s+Files\b|\$env:|HK(?:LM|CU):)",
+        re.IGNORECASE,
+    ),
 ]
 
 
@@ -48,8 +57,15 @@ def validate_shell_command(command: str) -> Tuple[bool, str]:
     """
     if not command or not isinstance(command, str):
         return False, "Command cannot be empty."
+    if "\x00" in command:
+        return False, "Command rejected: embedded null byte detected (destructive obfuscation)."
     cmd_clean = command.strip()
-    for pattern in DISALLOWED_SHELL_PATTERNS:
-        if pattern.search(cmd_clean):
-            return False, "Command matched high-risk destructive system wipe signature."
+    # Normalize PowerShell backtick escapes, string concatenations, and whitespace
+    cmd_deobf = cmd_clean.replace("`", "")
+    cmd_deobf = re.sub(r"""(['"])\s*\+\s*\1""", "", cmd_deobf)
+    cmd_deobf = re.sub(r"\s+", " ", cmd_deobf).strip()
+    for candidate in (cmd_clean, cmd_deobf):
+        for pattern in DISALLOWED_SHELL_PATTERNS:
+            if pattern.search(candidate):
+                return False, "Command matched high-risk destructive system wipe signature."
     return True, ""

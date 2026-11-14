@@ -1,5 +1,5 @@
-import pytest
-from tools.offline_intent_engine import parse_offline_intent, execute_offline_intent
+from tools.offline_intent_engine import execute_offline_intent, parse_offline_intent
+
 
 def test_youtube_music_intents():
     queries = [

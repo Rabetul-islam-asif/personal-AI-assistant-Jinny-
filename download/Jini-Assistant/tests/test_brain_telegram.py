@@ -1,6 +1,6 @@
-import pytest
-import jini_assistant
 from unittest.mock import MagicMock, patch
+
+import jini_assistant
 
 
 def test_telegram_tools_registered():

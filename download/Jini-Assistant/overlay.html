@@ -470,6 +470,12 @@
     0%, 92%, 100% { transform: scaleY(1); }
     95% { transform: scaleY(0.08); }
   }
+  .robot-no-hover .robot-wrapper {
+    animation: none !important;
+  }
+  .robot-no-blink .robot-eyes {
+    animation: none !important;
+  }
 
   .ear-ring {
     animation: robotRingPulse 2.6s infinite ease-in-out;
@@ -866,10 +872,10 @@
           <div class="form-group">
             <label class="form-label">অ্যাক্টিভ এআই মডেল (AI Model)</label>
             <select class="form-select" id="cfg-model">
-              <option value="gemini-3.5-flash-lite">Gemini 2.5 Flash Lite (দ্রুত ও নিখুঁত)</option>
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash (শক্তিশালী)</option>
-              <option value="gemini-2.5-pro">Gemini 2.5 Pro (গভীর চিন্তা)</option>
-              <option value="groq:llama-3.3-70b-versatile">Groq Llama 3.3 70B (আল্ট্রা ফাস্ট)</option>
+              <option value="groq:llama-3.3-70b-versatile">Groq Llama 3.3 70B (প্রাইমারি - আল্ট্রা ফাস্ট)</option>
+              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (দ্রুত ও নিখুঁত)</option>
+              <option value="gemini-3.5-flash">Gemini 3.5 Flash (শক্তিশালী)</option>
+              <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (গভীর চিন্তা)</option>
             </select>
           </div>
           <div class="form-group">
@@ -1131,11 +1137,12 @@ function setState(state, subtitle) {
   }
 
   if (current && current !== state) fadeOut(current);
+  const prev = current;
   const v = vids[state];
   current = state;
   v.style.opacity = "1";
 
-  if (current !== state || !(state === "idle" || state === "listening" || state === "thinking" || state === "talking")) {
+  if (prev !== state || !(state === "idle" || state === "listening" || state === "thinking" || state === "talking")) {
     v.currentTime = 0; // restart one-shots
   }
   const p = v.play();
@@ -1420,6 +1427,14 @@ const jini = {
     }
   },
 
+  applyVisualPrefs(cfg) {
+    if (!cfg) return;
+    const blink = cfg.robot_blinking !== false;
+    const hover = cfg.robot_hover !== false;
+    document.body.classList.toggle("robot-no-blink", !blink);
+    document.body.classList.toggle("robot-no-hover", !hover);
+  },
+
   loadSettings() {
     try {
       if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_settings === "function") {
@@ -1436,6 +1451,9 @@ const jini = {
             document.getElementById("temp-val").textContent = cfg.temperature;
           }
 
+          const elStyle = document.getElementById("cfg-style");
+          if (elStyle && cfg.system_style) elStyle.value = cfg.system_style;
+
           const elVoice = document.getElementById("cfg-voice");
           if (elVoice && cfg.voice) elVoice.value = cfg.voice;
 
@@ -1449,13 +1467,32 @@ const jini = {
           const elMic = document.getElementById("cfg-mic");
           if (elMic && Array.isArray(data.microphones)) {
             elMic.innerHTML = "";
-            data.microphones.forEach((m, idx) => {
+            const defOpt = document.createElement("option");
+            defOpt.value = "default";
+            defOpt.textContent = "Default System Microphone";
+            elMic.appendChild(defOpt);
+            data.microphones.forEach((m) => {
               const opt = document.createElement("option");
               opt.value = m;
               opt.textContent = m;
               elMic.appendChild(opt);
             });
+            if (cfg.microphone) {
+              if (!Array.from(elMic.options).some(o => o.value === cfg.microphone)) {
+                const customOpt = document.createElement("option");
+                customOpt.value = cfg.microphone;
+                customOpt.textContent = cfg.microphone;
+                elMic.appendChild(customOpt);
+              }
+              elMic.value = cfg.microphone;
+            }
           }
+
+          const elStt = document.getElementById("cfg-stt");
+          if (elStt && cfg.stt_engine) elStt.value = cfg.stt_engine;
+
+          const elAvatar = document.getElementById("cfg-avatar");
+          if (elAvatar && cfg.active_avatar) elAvatar.value = cfg.active_avatar;
 
           const elBlink = document.getElementById("cfg-robot-blink");
           if (elBlink && cfg.robot_blinking !== undefined) elBlink.checked = cfg.robot_blinking;
@@ -1466,6 +1503,9 @@ const jini = {
           const elOntop = document.getElementById("cfg-ontop");
           if (elOntop && cfg.always_on_top !== undefined) elOntop.checked = cfg.always_on_top;
 
+          const elHotkey = document.getElementById("cfg-hotkey");
+          if (elHotkey && cfg.hotkey) elHotkey.value = cfg.hotkey;
+
           const elSound = document.getElementById("cfg-sound");
           if (elSound && cfg.sound_effects !== undefined) elSound.checked = cfg.sound_effects;
 
@@ -1475,33 +1515,46 @@ const jini = {
           if (cfg.accent_color) {
             jini.setAccentTheme(cfg.accent_color);
           }
+          jini.applyVisualPrefs(cfg);
         }).catch(err => console.warn("loadSettings error", err));
       }
     } catch(e) { console.warn("get_settings error", e); }
   },
 
   saveSettings() {
+    const parsedTemp = parseFloat(document.getElementById("cfg-temp").value);
+    const rateVal = parseInt(document.getElementById("cfg-rate").value, 10) || 0;
     const updates = {
       model: document.getElementById("cfg-model").value,
-      temperature: parseFloat(document.getElementById("cfg-temp").value) || 0.7,
+      temperature: Number.isNaN(parsedTemp) ? 0.7 : parsedTemp,
+      system_style: document.getElementById("cfg-style").value,
       voice: document.getElementById("cfg-voice").value,
-      rate: (parseInt(document.getElementById("cfg-rate").value) >= 0 ? "+" : "") + document.getElementById("cfg-rate").value + "%",
+      rate: (rateVal >= 0 ? "+" : "") + rateVal + "%",
+      microphone: document.getElementById("cfg-mic").value || "default",
+      stt_engine: document.getElementById("cfg-stt").value,
+      active_avatar: document.getElementById("cfg-avatar").value,
       robot_blinking: document.getElementById("cfg-robot-blink").checked,
       robot_hover: document.getElementById("cfg-robot-hover").checked,
       always_on_top: document.getElementById("cfg-ontop").checked,
+      hotkey: document.getElementById("cfg-hotkey").value.trim() || "ctrl+alt+j",
       sound_effects: document.getElementById("cfg-sound").checked,
       memory_enabled: document.getElementById("cfg-memory").checked,
       accent_color: getComputedStyle(document.documentElement).getPropertyValue("--accent-color").trim() || "#00f0ff"
     };
+    jini.applyVisualPrefs(updates);
 
-    const gKey = document.getElementById("cfg-gemini-key").value;
+    const elGKey = document.getElementById("cfg-gemini-key");
+    const gKey = elGKey ? elGKey.value : "";
     if (gKey && gKey.trim() !== "") updates.gemini_api_key = gKey.trim();
-    const grKey = document.getElementById("cfg-groq-key").value;
+    const elGrKey = document.getElementById("cfg-groq-key");
+    const grKey = elGrKey ? elGrKey.value : "";
     if (grKey && grKey.trim() !== "") updates.groq_api_key = grKey.trim();
 
     try {
       if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.save_settings === "function") {
         Promise.resolve(window.pywebview.api.save_settings(JSON.stringify(updates))).then(res => {
+          if (elGKey && updates.gemini_api_key) elGKey.value = "";
+          if (elGrKey && updates.groq_api_key) elGrKey.value = "";
           const msg = document.getElementById("settings-status-msg");
           if (msg) {
             msg.textContent = "✓ সংরক্ষিত হয়েছে!";

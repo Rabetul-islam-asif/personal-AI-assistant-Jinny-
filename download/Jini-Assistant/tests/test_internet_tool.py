@@ -1,20 +1,19 @@
 """
 Unit tests for Jini Internet Intelligence Tool (tools/internet_tool.py)
 """
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 from tools.internet_tool import (
-    get_weather,
-    get_live_news,
-    search_web,
-    lookup_wikipedia,
-    tool_get_weather,
-    tool_get_live_news,
-    tool_search_web,
-    tool_lookup_wikipedia,
     WMO_WEATHER_CODES_BN,
+    get_live_news,
+    get_weather,
+    lookup_wikipedia,
+    tool_get_live_news,
+    tool_get_weather,
+    tool_lookup_wikipedia,
+    tool_search_web,
 )
+
 
 def test_wmo_weather_codes():
     assert 0 in WMO_WEATHER_CODES_BN

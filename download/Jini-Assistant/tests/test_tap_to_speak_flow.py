@@ -1,14 +1,14 @@
 import os
 import sys
-import pytest
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
 def test_jini_bridge_has_mic_clicked_handler():
-    from jini_assistant import JiniBridge
     import threading
+
+    from jini_assistant import JiniBridge
 
     wake_event = threading.Event()
     bridge = JiniBridge(wake_event=wake_event)

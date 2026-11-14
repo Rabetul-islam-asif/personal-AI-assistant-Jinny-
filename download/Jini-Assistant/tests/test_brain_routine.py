@@ -1,6 +1,6 @@
-import pytest
-import jini_assistant
 from unittest.mock import MagicMock
+
+import jini_assistant
 
 
 def test_routine_tools_registered():

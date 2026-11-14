@@ -9,11 +9,11 @@ Checks:
 7. Overlay HTML integrity (JavaScript & CSS states)
 8. Microphone & STT engine
 """
-import sys
 import os
-import io
-import json
-import time
+import sys
+
+import jini_assistant
+
 try:
     if sys.stdout.encoding != "utf-8":
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -24,9 +24,8 @@ except Exception:
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSETS_DIR = os.path.join(BASE_DIR, "assets")
-sys.path.insert(0, BASE_DIR)
-
-import jini_assistant
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
 
 results = {}
 
@@ -123,7 +122,7 @@ def test_tools():
     if not vol_res.get("done"):
         return False, f"Volume tool failed: {vol_res}"
     # test app control dry logic
-    app_res = jini_assistant.tool_control_applications(app_name="notepad", action="open")
+    jini_assistant.tool_control_applications(app_name="notepad", action="open")
     return True, f"Tools working. System status: CPU={res.get('cpu')}%, RAM={res.get('memory')}%, Battery={res.get('battery')}"
 
 # 6. Screen Vision Check
@@ -192,7 +191,7 @@ def test_mic():
 # 9. Google Classroom Tool Integration
 def test_classroom_integration():
     try:
-        from tools.classroom_tool import tool_check_classroom_deadlines, _manager
+        from tools.classroom_tool import _manager, tool_check_classroom_deadlines
         res = tool_check_classroom_deadlines()
         if not _manager.is_configured():
             return True, "Classroom tool installed & responsive (unconfigured mode: prompts user to run setup_classroom.py)"
@@ -203,7 +202,7 @@ def test_classroom_integration():
 # 10. Email Manager Tool Integration
 def test_email_integration():
     try:
-        from tools.email_tool import tool_read_unread_emails, _email_manager
+        from tools.email_tool import _email_manager, tool_read_unread_emails
         res = tool_read_unread_emails()
         if not _email_manager.is_configured():
             return True, "Email Manager installed & responsive (unconfigured mode: prompts user to run setup_email.py)"
@@ -214,7 +213,7 @@ def test_email_integration():
 # 11. LinkedIn Tool Integration
 def test_linkedin_integration():
     try:
-        from tools.linkedin_tool import tool_draft_linkedin_post, _linkedin_manager
+        from tools.linkedin_tool import _linkedin_manager, tool_draft_linkedin_post
         draft_res = tool_draft_linkedin_post(topic="AI Desktop Assistant")
         if not draft_res.get("done"):
             return False, f"LinkedIn drafting failed: {draft_res}"
@@ -228,7 +227,7 @@ def test_linkedin_integration():
 # 12. Class Messenger Group Monitor
 def test_messenger_integration():
     try:
-        from tools.messenger_tool import tool_get_class_messenger_updates, _messenger_manager
+        from tools.messenger_tool import _messenger_manager, tool_get_class_messenger_updates
         res = tool_get_class_messenger_updates()
         if not _messenger_manager.is_configured():
             return True, "Messenger tool installed & responsive (unconfigured mode: prompts user to run setup_messenger.py)"
@@ -239,7 +238,7 @@ def test_messenger_integration():
 # 13. Dynamic University Class Routine Tracker
 def test_routine_integration():
     try:
-        from tools.routine_tool import tool_get_today_class_schedule, _routine_manager
+        from tools.routine_tool import _routine_manager, tool_get_today_class_schedule
         res = tool_get_today_class_schedule(day="Saturday")
         if not _routine_manager.is_configured():
             return False, "Class routine data not found"
@@ -250,7 +249,7 @@ def test_routine_integration():
 # 14. Telegram Mobile Bridge
 def test_telegram_integration():
     try:
-        from tools.telegram_bridge import tool_get_telegram_status, _telegram_bridge
+        from tools.telegram_bridge import _telegram_bridge, tool_get_telegram_status
         status = tool_get_telegram_status()
         if not _telegram_bridge.is_configured():
             return True, "Telegram Bridge installed & responsive (unconfigured mode: prompts user to run setup_telegram.py)"
@@ -287,10 +286,10 @@ def test_scheduler_integration():
 def test_internet_integration():
     try:
         from tools.internet_tool import (
-            tool_get_weather,
             tool_get_live_news,
-            tool_search_web,
+            tool_get_weather,
             tool_lookup_wikipedia,
+            tool_search_web,
         )
         w_res = tool_get_weather("Dhaka")
         if w_res.get("status") != "success":
@@ -318,7 +317,6 @@ def test_turn_taking_and_barge_in():
             TurnController,
             TurnState,
             split_sentences,
-            calculate_rms,
         )
         tc = TurnController(energy_threshold=350.0, min_speech_ms=50)
         tc.start_talking()
@@ -347,9 +345,9 @@ def test_turn_taking_and_barge_in():
 def test_resilient_fallback_engine():
     try:
         from tools.offline_intent_engine import (
-            parse_offline_intent,
-            execute_offline_intent,
             classify_model_error,
+            execute_offline_intent,
+            parse_offline_intent,
         )
         # 1. Offline intent matching
         intent = parse_offline_intent("ভলিউম বাড়াও")
@@ -412,7 +410,6 @@ def test_self_healing_subsystem():
         from tools.self_healing_engine import (
             SelfHealingEngine,
             tool_run_system_self_diagnostic,
-            tool_heal_model_registry,
         )
 
         engine = SelfHealingEngine()

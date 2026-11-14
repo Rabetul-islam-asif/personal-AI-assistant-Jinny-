@@ -1,7 +1,7 @@
 import os
-import pytest
-import jini_assistant
 from unittest.mock import MagicMock
+
+import jini_assistant
 
 
 def test_academic_tools_registered():

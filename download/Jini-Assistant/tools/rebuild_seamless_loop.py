@@ -3,10 +3,11 @@
 Rebuilds assets/idle.webm as a 100% forward-only temporal cross-dissolve loop.
 Eliminates the previous palindrome ping-pong / boomerang reverse playback.
 """
-import os
-import subprocess
-import shutil
 import math
+import os
+import shutil
+import subprocess
+
 import imageio_ffmpeg
 from PIL import Image
 

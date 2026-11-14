@@ -1,10 +1,10 @@
 """
 Unit tests for Brain Resilience & Fallback in jini_assistant.py
 """
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 from jini_assistant import Brain
+
 
 def test_brain_offline_fast_path():
     brain = Brain()

@@ -1,6 +1,6 @@
-import pytest
-from unittest.mock import patch, MagicMock
-from tools.routine_tool import RoutineManager, tool_get_today_class_schedule, tool_check_class_changes
+from unittest.mock import patch
+
+from tools.routine_tool import RoutineManager, tool_get_today_class_schedule
 
 
 def test_routine_manager_load():

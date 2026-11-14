@@ -5,9 +5,9 @@ Allows easy configuration and verification of free Groq and OpenRouter API keys 
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 from typing import Optional
+
 import requests
 
 DEFAULT_ENV_PATH = Path(__file__).parent.parent / ".env"
@@ -22,7 +22,7 @@ def verify_groq_key(key: str) -> bool:
         "Content-Type": "application/json",
     }
     data = {
-        "model": "openai/gpt-oss-20b",
+        "model": "llama-3.1-8b-instant",
         "messages": [{"role": "user", "content": "ping"}],
         "max_tokens": 5,
     }

@@ -14,9 +14,7 @@ import json
 import os
 import re
 import sys
-import time
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -47,13 +45,13 @@ DEFAULT_REGISTRY: Dict[str, Any] = {
         "fallback_candidates": [
             "llama-3.1-8b-instant",
             "llama-3.3-70b-versatile",
-            "gemma2-9b-it",
+            "qwen/qwen3.8-27b",
         ],
         "last_healed": None,
     },
     "gemini": {
-        "vision": "gemini-2.5-flash",
-        "fallback": "gemini-2.0-flash",
+        "vision": "gemini-3.5-flash-lite",
+        "fallback": "gemini-flash-lite-latest",
         "last_healed": None,
     },
 }
@@ -248,7 +246,18 @@ class SelfHealingEngine:
             resp = requests.get(url, headers=headers, timeout=8)
             if resp.status_code == 200:
                 models = resp.json().get("data", [])
-                exclude_keywords = ("whisper", "guard", "embed", "safeguard", "prompt-guard")
+                exclude_keywords = (
+                    "whisper",
+                    "guard",
+                    "embed",
+                    "safeguard",
+                    "prompt-guard",
+                    "orpheus",
+                    "tts",
+                    "playai",
+                    "gpt-oss",
+                    "allam",
+                )
                 for m in models:
                     m_id = m.get("id", "")
                     if not any(k in m_id.lower() for k in exclude_keywords):
@@ -260,18 +269,24 @@ class SelfHealingEngine:
             chat_candidates = list(DEFAULT_REGISTRY["groq"]["fallback_candidates"])
 
         # Prioritize reflex fast chat vs large academic
-        chat_model = "openai/gpt-oss-20b"
-        academic_model = "openai/gpt-oss-120b"
+        chat_model = "llama-3.1-8b-instant"
+        academic_model = "llama-3.3-70b-versatile"
 
-        for m in chat_candidates:
-            if "20b" in m or "8b" in m:
-                chat_model = m
-                break
+        if "llama-3.1-8b-instant" in chat_candidates:
+            chat_model = "llama-3.1-8b-instant"
+        else:
+            for m in chat_candidates:
+                if "8b" in m or "qwen" in m:
+                    chat_model = m
+                    break
 
-        for m in chat_candidates:
-            if "120b" in m or "70b" in m or "qwen" in m:
-                academic_model = m
-                break
+        if "llama-3.3-70b-versatile" in chat_candidates:
+            academic_model = "llama-3.3-70b-versatile"
+        else:
+            for m in chat_candidates:
+                if "70b" in m or "qwen" in m:
+                    academic_model = m
+                    break
 
         self.registry["groq"]["chat"] = chat_model
         self.registry["groq"]["academic"] = academic_model

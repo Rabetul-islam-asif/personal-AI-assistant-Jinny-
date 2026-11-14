@@ -1,10 +1,10 @@
 """
 Unit tests for Brain Multi-Model Orchestration in jini_assistant.py
 """
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
-from jini_assistant import Brain, TOOL_FUNCTIONS, TOOLS
+from jini_assistant import TOOL_FUNCTIONS, TOOLS, Brain
+
 
 def test_tool_get_model_status_registered():
     tool_names = [fn.__name__ for fn in TOOL_FUNCTIONS]

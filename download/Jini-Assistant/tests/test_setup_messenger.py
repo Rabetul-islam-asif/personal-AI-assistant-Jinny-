@@ -1,6 +1,5 @@
-import os
 import json
-import pytest
+
 from tools.setup_messenger import setup_messenger_feed
 
 

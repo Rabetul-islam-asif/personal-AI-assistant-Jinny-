@@ -28,8 +28,15 @@ keyboard==0.13.5
 pystray==0.19.5
 Pillow==11.3.0
 
+# ---- network, LLM, documents & speech helpers ------------------------------
+requests>=2.31.0
+python-docx>=1.1.0
+ddgs>=7.0.0
+groq>=0.15.0
+websockets>=13.0
+numpy>=1.26.0
+
 # ---- optional niceties (each has a built-in fallback) ----------------------
-pywhatkit==5.4          # nicer YouTube opening; else plain browser search
 AppOpener==1.7          # smarter app opening/closing; else start/taskkill
 
 # ---- Google Classroom integration -----------------------------------------

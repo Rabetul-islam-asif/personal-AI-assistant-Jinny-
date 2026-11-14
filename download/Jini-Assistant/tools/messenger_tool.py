@@ -4,9 +4,9 @@ and concise announcement digests from student cohort Messenger groups.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
-import json
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")

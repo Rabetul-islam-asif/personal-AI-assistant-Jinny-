@@ -1,15 +1,15 @@
 """
 Unit tests for ModelManager and Multi-Model Task Orchestration (tools/model_manager.py)
 """
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 from tools.model_manager import (
-    TaskType,
     ModelManager,
+    TaskType,
     classify_task,
     tool_get_model_status,
 )
+
 
 def test_classify_task():
     # 1. Local

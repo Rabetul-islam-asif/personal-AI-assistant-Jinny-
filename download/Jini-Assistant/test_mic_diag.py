@@ -1,5 +1,4 @@
 import traceback
-import sys
 
 try:
     import speech_recognition as sr
@@ -11,7 +10,7 @@ try:
         info = p.get_device_info_by_index(i)
         if info.get("maxInputChannels", 0) > 0:
             print(f"  Input Device {i}: {info.get('name')}, hostApi: {info.get('hostApi')}, rate: {info.get('defaultSampleRate')}")
-    
+
     print("\nDefault input device:")
     try:
         def_info = p.get_default_input_device_info()

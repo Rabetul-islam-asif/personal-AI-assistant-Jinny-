@@ -72,12 +72,18 @@ class LocalWake:
         except Exception:
             import pyaudio
             audio = pyaudio.PyAudio()
+        try:
+            import numpy as np
+        except Exception:
+            np = None
+
         stream = audio.open(format=1, channels=1, rate=16000,
                             input=True, frames_per_buffer=1280)
         try:
             while not (stop_event and stop_event.is_set()):
                 chunk = stream.read(1280, exception_on_overflow=False)
-                if self.model.predict(chunk).get(self.label, 0) >= CONFIG["wake_threshold"]:
+                pcm = np.frombuffer(chunk, dtype=np.int16) if np is not None else chunk
+                if self.model.predict(pcm).get(self.label, 0) >= CONFIG["wake_threshold"]:
                     self.model.reset()
                     log(f"wake detected locally: {self.label}")
                     return
@@ -85,6 +91,10 @@ class LocalWake:
             try:
                 stream.stop_stream()
                 stream.close()
+            except Exception:
+                pass
+            try:
+                audio.terminate()
             except Exception:
                 pass
 

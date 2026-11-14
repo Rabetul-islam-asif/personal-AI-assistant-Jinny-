@@ -5,7 +5,7 @@ to the user's LinkedIn feed via LinkedIn's REST API.
 from __future__ import annotations
 
 import os
-import json
+
 import requests
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +45,9 @@ class LinkedInManager:
         person_urn: str | None = None,
         api_version: str | None = None,
     ):
+        self._use_env_token = access_token is None
+        self._use_env_urn = person_urn is None
+        self._use_env_version = api_version is None
         self.access_token = (
             access_token if access_token is not None else os.environ.get("LINKEDIN_ACCESS_TOKEN", "")
         ).strip()
@@ -55,8 +58,17 @@ class LinkedInManager:
             api_version if api_version is not None else os.environ.get("LINKEDIN_API_VERSION", "202601")
         ).strip()
 
+    def _refresh_from_env(self):
+        if self._use_env_token:
+            self.access_token = os.environ.get("LINKEDIN_ACCESS_TOKEN", "").strip()
+        if self._use_env_urn:
+            self.person_urn = os.environ.get("LINKEDIN_PERSON_URN", "").strip()
+        if self._use_env_version:
+            self.api_version = os.environ.get("LINKEDIN_API_VERSION", "202601").strip()
+
     def is_configured(self) -> bool:
         """Returns True if an access token is provided."""
+        self._refresh_from_env()
         return bool(self.access_token)
 
     def _headers(self) -> dict[str, str]:
@@ -214,7 +226,7 @@ def tool_draft_linkedin_post(
                 "- No markdown bolding on emojis, clean layout."
             )
             resp = client.models.generate_content(
-                model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
+                model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
                 contents=[prompt],
             )
             draft = resp.text.strip()

@@ -1,6 +1,6 @@
-import pytest
-from unittest.mock import patch, MagicMock
-from tools.telegram_bridge import TelegramBridge, tool_send_telegram_message, tool_get_telegram_status
+from unittest.mock import MagicMock, patch
+
+from tools.telegram_bridge import TelegramBridge, tool_send_telegram_message
 
 
 def test_telegram_is_configured():

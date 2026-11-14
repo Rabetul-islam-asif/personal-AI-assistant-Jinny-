@@ -32,7 +32,6 @@ import math
 import os
 import shutil
 import subprocess
-import sys
 
 import numpy as np
 from PIL import Image, ImageFilter

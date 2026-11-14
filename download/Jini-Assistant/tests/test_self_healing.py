@@ -1,18 +1,14 @@
 """
 Unit tests for Autonomous Self-Healing & PC Health Guardian
 """
-import os
-import json
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
+from tools.model_manager import ModelManager
 from tools.self_healing_engine import (
     SelfHealingEngine,
-    tool_run_system_self_diagnostic,
     tool_heal_model_registry,
-    DEFAULT_REGISTRY,
+    tool_run_system_self_diagnostic,
 )
-from tools.model_manager import ModelManager
 
 
 def test_self_healing_engine_init(tmp_path):
@@ -62,6 +58,7 @@ def test_heal_on_error_deprecation_trigger():
         }
         res = engine.heal_on_error("openrouter", "404: The model deepseek/deepseek-r1:free is no longer available", task="academic")
         assert mock_heal.called
+        assert isinstance(res, str) and len(res) > 0
 
 
 def test_in_flight_groq_self_healing():

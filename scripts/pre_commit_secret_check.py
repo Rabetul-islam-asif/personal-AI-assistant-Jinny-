@@ -11,9 +11,19 @@ SUSPICIOUS_PATTERNS = [
     (r"gsk_[A-Za-z0-9]{48,}", "Groq API Key"),
     (r"sk-or-v1-[a-f0-9]{64}", "OpenRouter API Key"),
     (r"xai-[A-Za-z0-9]{60,}", "xAI API Key"),
+    (r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b", "Telegram Bot Token"),
+    (r"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----", "Private Key"),
 ]
 
-BLOCKED_FILES = [".env", ".jini_doctor_ok"]
+BLOCKED_FILES = [
+    ".env",
+    ".jini_doctor_ok",
+    "credentials_classroom.json",
+    "token_classroom.json",
+    "config.json",
+]
+
+BLOCKED_SUFFIXES = (".db", ".sqlite", ".sqlite3")
 
 
 def main():
@@ -35,6 +45,8 @@ def main():
         for b in BLOCKED_FILES:
             if f == b or f.endswith("/" + b) or f.endswith("\\" + b):
                 errors.append(f"Blocked file staged: '{f}' must never be committed to Git.")
+        if f.lower().endswith(BLOCKED_SUFFIXES) or (f.lower().endswith(".env") and not f.lower().endswith(".env.example")):
+            errors.append(f"Blocked sensitive/database file staged: '{f}' must never be committed to Git.")
 
     # 2. Check diff content of staged files for secret patterns
     diff_res = subprocess.run(

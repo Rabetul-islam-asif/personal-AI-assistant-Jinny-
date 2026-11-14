@@ -1,5 +1,3 @@
-import os
-import pytest
 
 def test_pyaudio_instantiation_pattern():
     import speech_recognition as sr
@@ -12,6 +10,7 @@ def test_pyaudio_instantiation_pattern():
 def test_microphone_init_with_default_energy():
     import speech_recognition as sr
     rec = sr.Recognizer()
+    assert rec is not None
     mic = sr.Microphone()
     assert mic is not None
     # Verify context manager works cleanly

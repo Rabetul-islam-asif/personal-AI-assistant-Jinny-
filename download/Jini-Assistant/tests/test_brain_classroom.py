@@ -1,5 +1,5 @@
-import pytest
 import jini_assistant
+
 
 def test_classroom_tools_registered():
     tool_names = [fn.__name__ for fn in jini_assistant.TOOL_FUNCTIONS]

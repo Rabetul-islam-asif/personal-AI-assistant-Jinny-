@@ -3,9 +3,9 @@ Configures class cohort group details and seeds initial test notices.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
-import json
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")

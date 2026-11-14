@@ -1,6 +1,6 @@
-import pytest
-from tools.offline_intent_engine import parse_offline_intent, execute_offline_intent
-from tools.turn_controller import split_sentences, is_incomplete_thought
+from tools.offline_intent_engine import parse_offline_intent
+from tools.turn_controller import is_incomplete_thought, split_sentences
+
 
 def test_youtube_and_music_offline_intent_matching():
     # User phrases from session logs

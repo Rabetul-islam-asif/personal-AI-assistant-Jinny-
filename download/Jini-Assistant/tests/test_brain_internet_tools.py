@@ -1,8 +1,8 @@
 """
 Unit tests for Brain Internet Intelligence Tools registration in jini_assistant.py
 """
-import pytest
-from jini_assistant import TOOL_FUNCTIONS, TOOLS, SYSTEM_PROMPT
+from jini_assistant import SYSTEM_PROMPT, TOOL_FUNCTIONS, TOOLS
+
 
 def test_brain_internet_tools_registered():
     tool_names = [fn.__name__ for fn in TOOL_FUNCTIONS]

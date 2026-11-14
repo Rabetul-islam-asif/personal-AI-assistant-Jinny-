@@ -1,5 +1,5 @@
 import os
-import pytest
+
 from tools.lab_report_tool import LabReportGenerator, tool_generate_lab_report
 
 

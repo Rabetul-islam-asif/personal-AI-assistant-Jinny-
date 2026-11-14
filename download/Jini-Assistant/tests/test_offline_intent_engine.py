@@ -1,14 +1,13 @@
 """
 Unit tests for Offline Intent Engine and Error Classifier (tools/offline_intent_engine.py)
 """
-import pytest
-from unittest.mock import patch, MagicMock
 
 from tools.offline_intent_engine import (
-    parse_offline_intent,
     classify_model_error,
     execute_offline_intent,
+    parse_offline_intent,
 )
+
 
 def test_classify_model_error():
     # 1. Quota 429

@@ -1,11 +1,8 @@
 import os
-import sys
-import pytest
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, BASE_DIR)
 
 import jini_assistant
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def test_app_id_and_icon_assets_exist():

@@ -4,6 +4,7 @@ Coordinates full-duplex turn-taking, smart endpointing, sentence chunking,
 and sub-100ms instant barge-in interruption.
 """
 from __future__ import annotations
+
 import collections
 import math
 import queue
@@ -13,6 +14,12 @@ import threading
 import time
 from enum import Enum
 from typing import List, Optional
+
+try:
+    from jini.audio.vad import DynamicAudioDucker, SileroVAD
+except Exception:
+    SileroVAD = None
+    DynamicAudioDucker = None
 
 class TurnState(str, Enum):
     IDLE = "idle"
@@ -103,6 +110,9 @@ class TurnController:
         self.accumulated_speech_ms: float = 0.0
         self.barge_in_count: int = 0
         self.barge_in_audio_queue: queue.Queue = queue.Queue()
+        self.vad = SileroVAD() if SileroVAD is not None else None
+        self.ducker = DynamicAudioDucker() if DynamicAudioDucker is not None else None
+        self.should_duck: bool = False
 
     def set_state(self, state: TurnState | str):
         with self.lock:
@@ -165,19 +175,37 @@ class TurnController:
         with self.lock:
             if self.state not in (TurnState.TALKING, TurnState.THINKING):
                 self.accumulated_speech_ms = 0.0
+                self.should_duck = False
+                if self.ducker:
+                    self.ducker.reset()
+                return False
+
+            if self.vad and self.vad.is_available() and self.ducker:
+                prob = self.vad.predict(chunk)
+                should_duck, should_barge_in = self.ducker.update(prob, duration_ms)
+                self.should_duck = bool(should_duck and not should_barge_in)
+                if should_barge_in:
+                    self.interrupt_event.set()
+                    self.state = TurnState.LISTENING
+                    self.barge_in_count += 1
+                    self.should_duck = False
+                    return True
                 return False
 
             threshold = self.talking_threshold if self.state == TurnState.TALKING else self.idle_threshold
             rms = calculate_rms(chunk)
             if rms >= threshold:
+                self.should_duck = self.state == TurnState.TALKING
                 self.accumulated_speech_ms += duration_ms
                 if self.accumulated_speech_ms >= self.min_speech_ms:
                     self.interrupt_event.set()
                     self.state = TurnState.LISTENING
                     self.barge_in_count += 1
                     self.accumulated_speech_ms = 0.0
+                    self.should_duck = False
                     return True
             else:
+                self.should_duck = self.state == TurnState.TALKING and rms >= (threshold * 0.65)
                 self.accumulated_speech_ms = max(0.0, self.accumulated_speech_ms - duration_ms * 0.5)
 
             return False
@@ -234,39 +262,59 @@ class BargeInListener:
             except Exception:
                 pass
             self._stream = None
-        self._pyaudio = None
+        if self._pyaudio:
+            try:
+                self._pyaudio.terminate()
+            except Exception:
+                pass
+            self._pyaudio = None
 
     def _run(self):
         pa_mod = None
         pa_int16 = 16
-        try:
-            import speech_recognition as sr
-            pa_mod = sr.Microphone.get_pyaudio()
-            self._pyaudio = pa_mod.PyAudio()
-            pa_int16 = getattr(pa_mod, 'paInt16', 16)
-        except Exception:
-            try:
-                import pyaudio
-                self._pyaudio = pyaudio.PyAudio()
-                pa_int16 = getattr(pyaudio, 'paInt16', 16)
-            except Exception:
-                return
+        chunk_duration_ms = (self.chunk_size / self.sample_rate) * 1000.0
 
         try:
-            self._stream = self._pyaudio.open(
-                format=pa_int16,
-                channels=1,
-                rate=self.sample_rate,
-                input=True,
-                frames_per_buffer=self.chunk_size,
-            )
-            chunk_duration_ms = (self.chunk_size / self.sample_rate) * 1000.0
-
             while not self._stop_event.is_set():
-                # Yield audio hardware to main recognizer when listening or when mic_lock is held
-                if self.mic_lock is not None and self.tc.state not in (TurnState.TALKING, TurnState.THINKING):
-                    time.sleep(0.02)
+                # Only listen during TALKING or THINKING states to eliminate audio driver contention
+                if self.tc.state not in (TurnState.TALKING, TurnState.THINKING):
+                    if self._stream is not None:
+                        try:
+                            self._stream.stop_stream()
+                            self._stream.close()
+                        except Exception:
+                            pass
+                        self._stream = None
+                    time.sleep(0.04)
                     continue
+
+                # Ensure PyAudio and stream are initialized safely with mic_lock
+                if self._stream is None:
+                    try:
+                        lock_ctx = self.mic_lock if self.mic_lock is not None else threading.Lock()
+                        with lock_ctx:
+                            if self._pyaudio is None:
+                                try:
+                                    import speech_recognition as sr
+                                    pa_mod = sr.Microphone.get_pyaudio()
+                                    self._pyaudio = pa_mod.PyAudio()
+                                    pa_int16 = getattr(pa_mod, 'paInt16', 16)
+                                except Exception:
+                                    import pyaudio
+                                    self._pyaudio = pyaudio.PyAudio()
+                                    pa_int16 = getattr(pyaudio, 'paInt16', 16)
+
+                            self._stream = self._pyaudio.open(
+                                format=pa_int16,
+                                channels=1,
+                                rate=self.sample_rate,
+                                input=True,
+                                frames_per_buffer=self.chunk_size,
+                            )
+                    except Exception:
+                        self._stream = None
+                        time.sleep(0.04)
+                        continue
 
                 try:
                     data = self._stream.read(self.chunk_size, exception_on_overflow=False)

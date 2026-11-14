@@ -1,8 +1,10 @@
 """
 Unit tests for internet enrichment in Daily Briefing (tools/briefing_tool.py)
 """
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
+
 from tools.briefing_tool import tool_get_all_today_updates
+
 
 @patch("tools.briefing_tool.get_weather")
 @patch("tools.briefing_tool.get_live_news")

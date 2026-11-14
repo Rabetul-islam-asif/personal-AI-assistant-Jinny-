@@ -1,5 +1,6 @@
 import math
 import os
+
 from PIL import Image, ImageDraw, ImageFilter
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

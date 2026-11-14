@@ -1,6 +1,5 @@
-import os
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+
 from tools.setup_telegram import setup_telegram_credentials
 
 

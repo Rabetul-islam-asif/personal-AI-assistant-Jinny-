@@ -15,8 +15,10 @@ EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 
 class EmailManager:
     def __init__(self):
-        self.email_address = os.environ.get("EMAIL_ADDRESS", "").strip()
-        self.app_password = os.environ.get("EMAIL_APP_PASSWORD", "").strip()
+        self._last_env_email = os.environ.get("EMAIL_ADDRESS", "").strip()
+        self._last_env_password = os.environ.get("EMAIL_APP_PASSWORD", "").strip()
+        self.email_address = self._last_env_email
+        self.app_password = self._last_env_password
         self.imap_server = os.environ.get("EMAIL_IMAP_SERVER", "imap.gmail.com").strip()
         self.smtp_server = os.environ.get("EMAIL_SMTP_SERVER", "smtp.gmail.com").strip()
         try:
@@ -24,7 +26,24 @@ class EmailManager:
         except ValueError:
             self.smtp_port = 465
 
+    def _refresh_from_env(self):
+        env_email = os.environ.get("EMAIL_ADDRESS", "").strip()
+        env_password = os.environ.get("EMAIL_APP_PASSWORD", "").strip()
+        if self.email_address == self._last_env_email:
+            self.email_address = env_email
+        self._last_env_email = env_email
+        if self.app_password == self._last_env_password:
+            self.app_password = env_password
+        self._last_env_password = env_password
+        self.imap_server = os.environ.get("EMAIL_IMAP_SERVER", self.imap_server).strip() or "imap.gmail.com"
+        self.smtp_server = os.environ.get("EMAIL_SMTP_SERVER", self.smtp_server).strip() or "smtp.gmail.com"
+        try:
+            self.smtp_port = int(os.environ.get("EMAIL_SMTP_PORT", self.smtp_port))
+        except ValueError:
+            pass
+
     def is_configured(self) -> bool:
+        self._refresh_from_env()
         return bool(self.email_address and self.app_password)
 
     def validate_email_address(self, email_str: str) -> bool:

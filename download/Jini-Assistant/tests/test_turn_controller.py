@@ -2,13 +2,14 @@
 Unit tests for TurnController (tools/turn_controller.py)
 """
 import struct
-import pytest
+
 from tools.turn_controller import (
-    TurnState,
     TurnController,
-    split_sentences,
+    TurnState,
     calculate_rms,
+    split_sentences,
 )
+
 
 def test_split_sentences_bengali():
     text = "হুকুম করুন আকা! আজকের আবহাওয়া খুব সুন্দর। বাইরে কি যাবেন?"

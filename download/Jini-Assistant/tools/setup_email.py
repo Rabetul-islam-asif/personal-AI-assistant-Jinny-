@@ -33,11 +33,11 @@ def save_credentials_to_env(
     lines = []
     if os.path.exists(env_path):
         with open(env_path, "r", encoding="utf-8") as f:
-            for l in f:
-                if not l.startswith("EMAIL_ADDRESS=") and not l.startswith(
+            for line in f:
+                if not line.startswith("EMAIL_ADDRESS=") and not line.startswith(
                     "EMAIL_APP_PASSWORD="
                 ):
-                    lines.append(l)
+                    lines.append(line)
 
     lines.append(f"EMAIL_ADDRESS={email_address.strip()}\n")
     lines.append(f"EMAIL_APP_PASSWORD={clean_pwd}\n")

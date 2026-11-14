@@ -6,10 +6,11 @@ Rebuilds all Project Jini video assets with:
 3. Uniform pixel dimensions (640x360) across all six states (no resize jitter).
 4. Full VP9 yuva420p alpha transparency on every clip.
 """
+import math
 import os
 import shutil
 import subprocess
-import math
+
 import numpy as np
 from PIL import Image, ImageFilter
 from scipy import ndimage

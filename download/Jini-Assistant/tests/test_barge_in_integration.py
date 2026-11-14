@@ -3,8 +3,10 @@ Unit tests for BargeInListener and barge-in integration (tests/test_barge_in_int
 """
 import struct
 import time
-from unittest.mock import patch, MagicMock
-from tools.turn_controller import TurnController, TurnState, BargeInListener
+from unittest.mock import MagicMock, patch
+
+from tools.turn_controller import BargeInListener, TurnController, TurnState
+
 
 def test_barge_in_listener_start_stop():
     tc = TurnController()

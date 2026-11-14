@@ -36,6 +36,11 @@ jobs:
         run: |
           python scripts/pre_commit_secret_check.py
 
+      - name: Lint with Ruff
+        working-directory: download/Jini-Assistant
+        run: |
+          ruff check .
+
       - name: Run Test Suite
         working-directory: download/Jini-Assistant
         env:

@@ -1,6 +1,7 @@
-import pytest
 from unittest.mock import MagicMock, patch
+
 import jini_assistant
+
 
 def test_email_tools_registered():
     tool_names = [fn.__name__ for fn in jini_assistant.TOOL_FUNCTIONS]

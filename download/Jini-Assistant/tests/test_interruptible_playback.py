@@ -2,11 +2,10 @@
 Unit tests for interruptible audio playback (tests/test_interruptible_playback.py)
 """
 import threading
-import time
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from jini_assistant import VoiceOut
-from tools.turn_controller import TurnController, TurnState
+
 
 def test_voice_out_stop():
     vo = VoiceOut()
@@ -27,6 +26,8 @@ def test_voice_out_playback_interruption():
         # When interrupt is NOT set, finishes naturally
         res = vo.play_file("dummy.mp3", interrupt_event=interrupt)
         assert res is True
+        assert mock_load.called
+        assert mock_play.called
         assert not mock_stop.called
 
         # When interrupt IS set, halts playback and returns False
