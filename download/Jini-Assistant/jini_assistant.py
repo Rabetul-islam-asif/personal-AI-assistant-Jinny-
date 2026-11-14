@@ -51,6 +51,7 @@ from jini.core.config import (
     YES_WORDS,
     _CONFIG_PATH,
     _load_env_fallback,
+    save_config_file,
 )
 from jini.core.logging_setup import (
     Perf,
@@ -60,6 +61,13 @@ from jini.core.logging_setup import (
 )
 
 # ----------------------------------------------------------------- Audio Exports
+from jini.audio.stt import (
+    BANGLISH_PRIME_PROMPT,
+    transcribe,
+    transcribe_gemini,
+    transcribe_google,
+    transcribe_groq,
+)
 from jini.audio.tts import (
     TTSEngine,
     VoiceOut,
@@ -457,35 +465,7 @@ for fn in TOOL_FUNCTIONS:
 
 
 # ================================================================== Recognition
-def transcribe(rec, audio):
-    """Google bn-BD (fast, free, 0 token quota) -> Gemini audio -> Google en-IN."""
-    for lang in ("bn-BD", "en-IN"):
-        try:
-            return rec.recognize_google(audio, language=lang), f"google-{lang}"
-        except sr.UnknownValueError:
-            continue
-        except Exception as e:
-            log(f"google stt ({lang}) failed: {e.__class__.__name__}")
-
-    if brain_available():
-        try:
-            wav = audio.get_wav_data()
-            r = genai_client().models.generate_content(
-                model=CONFIG["model"],
-                contents=[
-                    gtypes.Part.from_bytes(data=wav, mime_type="audio/wav"),
-                    "Transcribe exactly what is said in this short voice command, "
-                    "in its original script (Bengali, English, or mixed). "
-                    "Output ONLY the transcription, nothing else."
-                ]
-            )
-            text = (r.text or "").strip().strip('"')
-            if text:
-                return text, "gemini"
-        except Exception as e:
-            log(f"gemini stt failed: {e.__class__.__name__}")
-
-    return None, None
+# `transcribe` is imported and re-exported from `jini.audio.stt` above
 
 
 def is_exit(text):
@@ -605,7 +585,7 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
                 overlay.set_state("thinking", L["thinking_hint"])
                 text, how = transcribe(rec, audio)
                 log(f"interruption heard ({how}): {text!r}")
-                if text:
+                if text and any(c.isalnum() for c in text):
                     return text
 
         if mic is None:
@@ -642,6 +622,8 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
             except Exception:
                 pass
 
+        if text and (not text.strip(" .\t\r\n,?!;:-`'\"—–") or not any(c.isalnum() for c in text)):
+            text = None
         return text
 
     def wait_for_summon():
@@ -680,9 +662,13 @@ def jini_worker(stop_event, wake_event, overlay, engine, session_active):
             pending_alerts.clear()
         misses = 0
         session_open = True
+        turn_idx = 0
         while session_open and not stop_event.is_set():
+            turn_idx += 1
+            if turn_idx > 1:
+                perf = Perf()
             text = listen_once()
-            if text is None:
+            if not text or not any(c.isalnum() for c in text):
                 misses += 1
                 if misses == 1:
                     continue

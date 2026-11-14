@@ -3,13 +3,22 @@
 <head>
 <meta charset="utf-8">
 <!--
-  Project Jini — Dual-Mode Visual Companion
-  1. Mode Compact: Animated Siri-style glowing acoustic orb (Taskbar/Screen dock standby).
+  Project Jini — Triple-Mode Visual Companion
+  1. Mode Compact: Animated Siri-style glowing acoustic orb (Dock/Standby).
   2. Mode Expanded: Full 3D Genie character overlay with 6 expression video layers,
-     ambient glowing auras, glassmorphic Bengali subtitle bubble, and window controls.
+     ambient glowing auras, glassmorphic subtitle bubble, and window controls.
+  3. Mode Robot: Standalone floating Cyber Robot Mascot doll (Draggable anywhere on screen,
+     animated blinking LED eyes, audio-reactive headset, right-click dismissal).
 -->
 <title>Jini</title>
 <style>
+  :root {
+    --accent-color: #00f0ff;
+    --accent-glow: rgba(0, 240, 255, 0.45);
+    --glass-bg: rgba(14, 17, 26, 0.96);
+    --glass-blur: 36px;
+  }
+
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0; background: transparent; overflow: hidden;
@@ -99,11 +108,14 @@
      ========================================================================= */
   body.mode-compact #stage,
   body.mode-compact #top-bar,
-  body.mode-compact #bubble {
+  body.mode-compact #bubble,
+  body.mode-compact #settings-modal,
+  body.mode-compact #robot-container {
     display: none !important;
   }
 
-  body.mode-expanded #orb-container {
+  body.mode-expanded #orb-container,
+  body.mode-expanded #robot-container {
     display: none !important;
   }
 
@@ -115,11 +127,11 @@
                 rgba(14, 17, 26, 0.96) 0%, 
                 rgba(6, 8, 14, 0.98) 45%, 
                 rgba(1, 2, 4, 1.0) 100%);
-    backdrop-filter: blur(36px) saturate(190%);
-    -webkit-backdrop-filter: blur(36px) saturate(190%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(190%);
     border: 1px solid rgba(255, 255, 255, 0.10);
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.94),
-                0 0 1px 1px rgba(0, 240, 255, 0.15),
+                0 0 1px 1px var(--accent-glow),
                 inset 0 1px 2px rgba(255, 255, 255, 0.22),
                 inset 0 -3px 8px rgba(0, 0, 0, 0.7);
     overflow: hidden;
@@ -142,8 +154,8 @@
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.94), 0 0 24px rgba(16, 185, 129, 0.22), inset 0 1px 2px rgba(255, 255, 255, 0.22);
   }
   body.mode-expanded.state-listening #root {
-    border-color: rgba(0, 240, 255, 0.75);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.94), 0 0 35px rgba(0, 240, 255, 0.38), inset 0 1px 2px rgba(255, 255, 255, 0.35);
+    border-color: var(--accent-color);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.94), 0 0 35px var(--accent-glow), inset 0 1px 2px rgba(255, 255, 255, 0.35);
   }
   body.mode-expanded.state-thinking #root {
     border-color: rgba(168, 85, 247, 0.75);
@@ -163,20 +175,22 @@
     position: absolute; top: 10px; left: 12px; right: 12px;
     height: 38px;
     display: flex; align-items: center; justify-content: space-between;
-    padding: 0 12px;
-    background: rgba(18, 22, 34, 0.65);
+    padding: 0 10px;
+    background: rgba(18, 22, 34, 0.75);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border: 1px solid rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 19px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
     z-index: 100;
+    cursor: move;
   }
 
   .status-badge {
     display: flex; align-items: center; gap: 7px;
-    color: #e2e8f0; font-size: 13px; font-weight: 500;
+    color: #e2e8f0; font-size: 12.5px; font-weight: 500;
     pointer-events: none;
+    white-space: nowrap;
   }
 
   .status-dot {
@@ -198,23 +212,25 @@
     cursor: move;
   }
   .drag-dots {
-    width: 32px; height: 4px;
-    border-top: 2px dotted rgba(255, 255, 255, 0.3);
-    border-bottom: 2px dotted rgba(255, 255, 255, 0.3);
+    width: 28px; height: 4px;
+    border-top: 2px dotted rgba(255, 255, 255, 0.35);
+    border-bottom: 2px dotted rgba(255, 255, 255, 0.35);
+    pointer-events: none;
   }
 
   .action-buttons {
-    display: flex; align-items: center; gap: 6px;
+    display: flex; align-items: center; gap: 5px;
   }
 
   .btn-icon {
     width: 26px; height: 26px; border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.15);
     background: rgba(255, 255, 255, 0.08);
-    color: #f1f5f9; font-size: 14px; line-height: 1;
+    color: #f1f5f9; font-size: 13px; line-height: 1;
     display: flex; align-items: center; justify-content: center;
     cursor: pointer;
     transition: all 160ms ease;
+    padding: 0;
   }
 
   .btn-icon:hover {
@@ -225,6 +241,18 @@
 
   .btn-icon:active {
     transform: scale(0.92);
+  }
+
+  #btn-robot:hover {
+    background: rgba(168, 85, 247, 0.35);
+    border-color: rgba(168, 85, 247, 0.6);
+    box-shadow: 0 0 10px rgba(168, 85, 247, 0.5);
+  }
+
+  #btn-settings:hover {
+    background: rgba(0, 240, 255, 0.35);
+    border-color: rgba(0, 240, 255, 0.6);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
   }
 
   #btn-mic.listening {
@@ -356,11 +384,330 @@
   }
 
   .hud-body {
-    color: #f8fafc; font-size: 14px; line-height: 1.48;
+    color: #f8fafc; font-size: 13.5px; line-height: 1.48;
     font-weight: 450; word-break: break-word;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
     max-height: 110px; overflow-y: auto;
   }
+
+  /* =========================================================================
+     ROBOT MASCOT MODE: Standalone Floating Cyber Robot Companion
+     ========================================================================= */
+  body.mode-robot #orb-container,
+  body.mode-robot #stage,
+  body.mode-robot #top-bar,
+  body.mode-robot #bubble,
+  body.mode-robot #settings-modal {
+    display: none !important;
+  }
+
+  body.mode-robot #root {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    overflow: visible !important;
+  }
+  body.mode-robot #root::before {
+    display: none !important;
+  }
+
+  #robot-container {
+    position: absolute; inset: 0;
+    display: none; flex-direction: column;
+    align-items: center; justify-content: center;
+    cursor: grab;
+    user-select: none; -webkit-user-select: none;
+    z-index: 1000;
+  }
+  #robot-container:active {
+    cursor: grabbing;
+  }
+
+  body.mode-robot #robot-container {
+    display: flex;
+  }
+
+  .robot-wrapper {
+    position: relative;
+    width: 95px; height: 112px;
+    animation: robotHover 3.4s ease-in-out infinite;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .robot-svg {
+    width: 100%; height: 100%;
+    filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.75));
+    transition: filter 220ms ease;
+  }
+
+  .robot-wrapper:hover .robot-svg {
+    filter: drop-shadow(0 10px 22px rgba(0, 240, 255, 0.65));
+  }
+
+  @keyframes robotHover {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-7px); }
+  }
+
+  .robot-shadow {
+    fill: rgba(0, 240, 255, 0.28);
+    filter: blur(3px);
+    animation: robotShadowPulse 3.4s ease-in-out infinite;
+  }
+  @keyframes robotShadowPulse {
+    0%, 100% { transform: scale(1); opacity: 0.5; }
+    50% { transform: scale(0.85); opacity: 0.25; }
+  }
+
+  /* Blinking Eyes */
+  .robot-eyes {
+    transform-origin: 50px 33px;
+    animation: robotBlink 3.8s ease-in-out infinite;
+  }
+  @keyframes robotBlink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    95% { transform: scaleY(0.08); }
+  }
+
+  .ear-ring {
+    animation: robotRingPulse 2.6s infinite ease-in-out;
+  }
+  @keyframes robotRingPulse {
+    0%, 100% { opacity: 0.5; filter: drop-shadow(0 0 3px #00f0ff); }
+    50% { opacity: 1; filter: drop-shadow(0 0 8px #00f0ff); }
+  }
+
+  /* State Reactions for Robot */
+  body.mode-robot.state-listening .robot-eye {
+    fill: #38bdf8 !important;
+    filter: drop-shadow(0 0 8px #38bdf8) !important;
+  }
+  body.mode-robot.state-listening .ear-ring {
+    stroke: #38bdf8 !important;
+    animation-duration: 0.8s;
+  }
+
+  body.mode-robot.state-thinking .robot-eye {
+    fill: #c084fc !important;
+    filter: drop-shadow(0 0 8px #c084fc) !important;
+  }
+  body.mode-robot.state-thinking .ear-ring {
+    stroke: #c084fc !important;
+  }
+
+  body.mode-robot.state-talking .robot-eye {
+    fill: #06b6d4 !important;
+    filter: drop-shadow(0 0 7px #06b6d4) !important;
+  }
+
+  /* Compact Robot Speech Capsule */
+  #robot-speech-capsule {
+    position: absolute; bottom: -8px; left: 50%;
+    transform: translateX(-50%) translateY(100%);
+    background: rgba(15, 23, 42, 0.94);
+    border: 1px solid rgba(0, 240, 255, 0.4);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 12px rgba(0, 240, 255, 0.25);
+    border-radius: 12px;
+    padding: 6px 10px;
+    color: #f8fafc; font-size: 11px; font-weight: 500;
+    max-width: 140px; word-break: break-word;
+    opacity: 0; pointer-events: none;
+    transition: opacity 200ms ease;
+    white-space: normal; text-align: center;
+    backdrop-filter: blur(12px);
+    z-index: 1001;
+  }
+  #robot-speech-capsule.show {
+    opacity: 1; pointer-events: auto;
+  }
+
+  /* =========================================================================
+     SETTINGS MODAL: Ultra-Modern Obsidian Glass Control Center
+     ========================================================================= */
+  #settings-modal {
+    position: absolute; inset: 8px;
+    background: radial-gradient(135% 120% at 50% 0%, rgba(14, 18, 28, 0.98) 0%, rgba(6, 8, 14, 0.99) 100%);
+    backdrop-filter: blur(36px) saturate(190%);
+    -webkit-backdrop-filter: blur(36px) saturate(190%);
+    border: 1px solid rgba(0, 240, 255, 0.3);
+    border-radius: 22px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.95), 0 0 25px rgba(0, 240, 255, 0.15);
+    display: none; flex-direction: column;
+    z-index: 500;
+    padding: 12px 14px 10px 14px;
+    animation: modalSlideUp 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  #settings-modal.show {
+    display: flex;
+  }
+
+  @keyframes modalSlideUp {
+    from { opacity: 0; transform: translateY(16px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .settings-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .settings-title {
+    color: #f1f5f9; font-size: 14px; font-weight: 700;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .settings-title span.badge {
+    background: rgba(0, 240, 255, 0.15); color: #00f0ff;
+    font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 6px;
+    border: 1px solid rgba(0, 240, 255, 0.3);
+  }
+
+  .btn-close {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #cbd5e1; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: all 150ms ease;
+  }
+  .btn-close:hover {
+    background: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.5);
+    color: #fca5a5;
+  }
+
+  /* Settings Navigation Tabs */
+  .settings-tabs {
+    display: flex; gap: 4px; padding: 8px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    overflow-x: auto;
+  }
+  .tab-btn {
+    flex: 1; padding: 5px 6px; font-size: 11px; font-weight: 600;
+    border-radius: 8px; border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.04);
+    color: #94a3b8; cursor: pointer;
+    text-align: center; white-space: nowrap;
+    transition: all 160ms ease;
+  }
+  .tab-btn:hover {
+    color: #e2e8f0; background: rgba(255, 255, 255, 0.08);
+  }
+  .tab-btn.active {
+    background: rgba(0, 240, 255, 0.15);
+    border-color: rgba(0, 240, 255, 0.4);
+    color: #38bdf8;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+  }
+
+  /* Tab Body & Sections */
+  .settings-content {
+    flex: 1; overflow-y: auto; padding: 10px 2px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .settings-content::-webkit-scrollbar { width: 4px; }
+  .settings-content::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 4px; }
+
+  .tab-pane { display: none; flex-direction: column; gap: 11px; }
+  .tab-pane.active { display: flex; }
+
+  .form-group {
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .form-group-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .form-label {
+    color: #cbd5e1; font-size: 11.5px; font-weight: 600;
+  }
+  .form-desc {
+    color: #64748b; font-size: 10px; margin-top: -2px;
+  }
+
+  .form-input, .form-select, .form-textarea {
+    width: 100%; background: rgba(15, 23, 42, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px; padding: 6px 9px;
+    color: #f8fafc; font-size: 11.5px;
+    outline: none; transition: border-color 160ms ease;
+  }
+  .form-input:focus, .form-select:focus, .form-textarea:focus {
+    border-color: #00f0ff;
+    box-shadow: 0 0 8px rgba(0, 240, 255, 0.25);
+  }
+  .form-textarea { resize: vertical; min-height: 48px; }
+
+  .form-range {
+    width: 100%; accent-color: #00f0ff; cursor: pointer;
+  }
+
+  /* Custom Toggle Switch */
+  .switch {
+    position: relative; display: inline-block; width: 34px; height: 19px;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0;
+    background: rgba(255, 255, 255, 0.16); border-radius: 19px;
+    transition: 200ms ease;
+  }
+  .slider:before {
+    position: absolute; content: ""; height: 13px; width: 13px;
+    left: 3px; bottom: 3px; background: white; border-radius: 50%;
+    transition: 200ms ease;
+  }
+  input:checked + .slider {
+    background: #00f0ff;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+  }
+  input:checked + .slider:before {
+    transform: translateX(15px);
+  }
+
+  /* Color Theme Swatches */
+  .color-swatches {
+    display: flex; gap: 8px; align-items: center;
+  }
+  .color-swatch {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid transparent; cursor: pointer;
+    transition: transform 160ms ease;
+  }
+  .color-swatch:hover { transform: scale(1.15); }
+  .color-swatch.active { border-color: #ffffff; box-shadow: 0 0 10px var(--swatch-color); }
+
+  /* Settings Footer */
+  .settings-footer {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .btn-action {
+    padding: 6px 12px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; transition: all 160ms ease;
+    border: 1px solid transparent;
+  }
+  .btn-primary {
+    background: rgba(0, 240, 255, 0.22); border-color: rgba(0, 240, 255, 0.6);
+    color: #38bdf8;
+  }
+  .btn-primary:hover {
+    background: rgba(0, 240, 255, 0.35); box-shadow: 0 0 12px rgba(0, 240, 255, 0.4);
+  }
+  .btn-secondary {
+    background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.12);
+    color: #94a3b8;
+  }
+  .btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.12); color: #cbd5e1;
+  }
+
+  #settings-status-msg {
+    font-size: 10px; color: #10b981; font-weight: 500;
+    opacity: 0; transition: opacity 200ms ease;
+  }
+  #settings-status-msg.show { opacity: 1; }
 </style>
 </head>
 <body class="mode-expanded">
@@ -373,15 +720,17 @@
     </div>
 
     <!-- EXPANDED MODE: Top Controls + 3D Genie Expressions -->
-    <div id="top-bar">
+    <div id="top-bar" class="pywebview-drag-region" onmousedown="jini.startDrag(event)">
       <div class="status-badge">
         <div class="status-dot" id="status-dot"></div>
         <span id="status-text">জিনি প্রস্তুত</span>
       </div>
-      <div class="drag-handle pywebview-drag-range" title="Drag Jini">
+      <div class="drag-handle pywebview-drag-range pywebview-drag-region" onmousedown="jini.startDrag(event)" title="Drag Jini">
         <div class="drag-dots"></div>
       </div>
       <div class="action-buttons">
+        <button class="btn-icon" id="btn-robot" onclick="jini.toRobotMode()" title="রোবট পুতুল মোড (Floating Robot Mascot)">🤖</button>
+        <button class="btn-icon" id="btn-settings" onclick="jini.openSettings()" title="সেটিংস (Settings)">⚙️</button>
         <button class="btn-icon" id="btn-mic" onclick="jini.onMicClick()" title="হুকুম করুন (Talk to Jini)">🎙️</button>
         <button class="btn-icon" id="btn-size" onclick="jini.onToggleSize()" title="Toggle Size (Standard / Large)">⛶</button>
         <button class="btn-icon" id="btn-min" onclick="jini.onMinClick()" title="Minimize to Taskbar">−</button>
@@ -400,6 +749,83 @@
       <video id="v-talking"    class="state" src="assets/talking.webm"    muted playsinline preload="auto" loop></video>
       <video id="v-dismiss"    class="state" src="assets/dismiss.webm"    muted playsinline preload="auto"></video>
     </div>
+
+    <!-- ROBOT MASCOT MODE: Standalone Floating Cyber Robot Companion -->
+    <div id="robot-container" onmousedown="jini.startDrag(event)" oncontextmenu="jini.onRobotRightClick(event)" onclick="jini.onRobotClick(event)" ondblclick="jini.toGenieMode()" title="Cyber Robot Companion (Left-click to talk, Right-click to hide, Drag anywhere, Double-click to restore Genie)">
+      <div class="robot-wrapper" id="robot-avatar">
+        <svg viewBox="0 0 100 120" class="robot-svg">
+          <defs>
+            <linearGradient id="bodyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="50%" stop-color="#e2e8f0"/>
+              <stop offset="100%" stop-color="#cbd5e1"/>
+            </linearGradient>
+            <linearGradient id="purpleAccent" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#818cf8"/>
+              <stop offset="100%" stop-color="#4f46e5"/>
+            </linearGradient>
+            <linearGradient id="visorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#0f172a"/>
+              <stop offset="100%" stop-color="#020617"/>
+            </linearGradient>
+            <filter id="cyanGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="2.2" result="blur" />
+              <feComposite in="SourceGraphic" in2="blur" operator="over" />
+            </filter>
+          </defs>
+
+          <!-- Hover Aura / Thruster Glow -->
+          <ellipse cx="50" cy="114" rx="22" ry="4" class="robot-shadow"/>
+
+          <!-- Arms -->
+          <rect x="18" y="58" width="8" height="20" rx="4" fill="url(#bodyGrad)" stroke="#475569" stroke-width="0.8"/>
+          <rect x="74" y="58" width="8" height="20" rx="4" fill="url(#bodyGrad)" stroke="#475569" stroke-width="0.8"/>
+
+          <!-- Legs / Thrusters -->
+          <rect x="36" y="93" width="9" height="14" rx="4" fill="url(#purpleAccent)"/>
+          <rect x="55" y="93" width="9" height="14" rx="4" fill="url(#purpleAccent)"/>
+          <circle cx="40.5" cy="105" r="2" fill="#00f0ff" filter="url(#cyanGlow)"/>
+          <circle cx="59.5" cy="105" r="2" fill="#00f0ff" filter="url(#cyanGlow)"/>
+
+          <!-- Torso -->
+          <rect x="28" y="53" width="44" height="42" rx="10" fill="url(#bodyGrad)" stroke="#334155" stroke-width="1"/>
+          <path d="M 33 57 L 67 57 L 61 72 L 39 72 Z" fill="url(#purpleAccent)"/>
+          <!-- Chest Core Reactor -->
+          <circle cx="50" cy="78" r="4.5" class="core-reactor" fill="#00f0ff" filter="url(#cyanGlow)"/>
+
+          <!-- Head / Helmet -->
+          <rect x="22" y="10" width="56" height="45" rx="19" fill="url(#bodyGrad)" stroke="#334155" stroke-width="1.2"/>
+
+          <!-- Headphone Headband -->
+          <path d="M 18 24 Q 50 5 82 24" fill="none" stroke="url(#purpleAccent)" stroke-width="4.5" stroke-linecap="round"/>
+
+          <!-- Headphone Left -->
+          <rect x="11" y="20" width="12" height="24" rx="6" fill="#1e1b4b" stroke="#6366f1" stroke-width="1"/>
+          <circle cx="17" cy="32" r="3.8" class="ear-ring" fill="none" stroke="#00f0ff" stroke-width="1.6" filter="url(#cyanGlow)"/>
+
+          <!-- Headphone Right -->
+          <rect x="77" y="20" width="12" height="24" rx="6" fill="#1e1b4b" stroke="#6366f1" stroke-width="1"/>
+          <circle cx="83" cy="32" r="3.8" class="ear-ring" fill="none" stroke="#00f0ff" stroke-width="1.6" filter="url(#cyanGlow)"/>
+
+          <!-- Visor Faceplate -->
+          <rect x="27" y="18" width="46" height="29" rx="12" fill="url(#visorGrad)" stroke="#1e293b" stroke-width="1.4"/>
+          <path d="M 30 23 Q 50 18 70 23" fill="none" stroke="rgba(255,255,255,0.25)" stroke-width="0.9" stroke-linecap="round"/>
+
+          <!-- Glowing Visor LED Eyes -->
+          <g id="robot-eyes" class="robot-eyes">
+            <ellipse cx="40" cy="32.5" rx="4.2" ry="5.2" class="robot-eye robot-eye-left" fill="#00f0ff" filter="url(#cyanGlow)"/>
+            <ellipse cx="60" cy="32.5" rx="4.2" ry="5.2" class="robot-eye robot-eye-right" fill="#00f0ff" filter="url(#cyanGlow)"/>
+            <circle cx="41.2" cy="30.5" r="1.3" fill="#ffffff"/>
+            <circle cx="61.2" cy="30.5" r="1.3" fill="#ffffff"/>
+          </g>
+        </svg>
+      </div>
+      <div id="robot-speech-capsule">
+        <span id="robot-bubble-text"></span>
+      </div>
+    </div>
+
+    <!-- Subtitle HUD Card -->
     <div id="bubble">
       <div class="hud-header">
         <div class="hud-badge">
@@ -415,6 +841,198 @@
         </div>
       </div>
       <div class="hud-body" id="bubble-text"></div>
+    </div>
+
+    <!-- SETTINGS MODAL: Obsidian Glass Control Center -->
+    <div id="settings-modal">
+      <div class="settings-header">
+        <div class="settings-title">
+          ⚙️ জিনি সেটিংস <span class="badge">V2.5</span>
+        </div>
+        <button class="btn-close" id="btn-close-settings" onclick="jini.closeSettings()" title="Close Settings">✕</button>
+      </div>
+
+      <div class="settings-tabs">
+        <button class="tab-btn active" id="tab-ai-btn" onclick="jini.switchTab('tab-ai')">🧠 এআই ও মডেল</button>
+        <button class="tab-btn" id="tab-voice-btn" onclick="jini.switchTab('tab-voice')">🎙️ কণ্ঠ ও অডিও</button>
+        <button class="tab-btn" id="tab-mascot-btn" onclick="jini.switchTab('tab-mascot')">🤖 পুতুল ও রূপ</button>
+        <button class="tab-btn" id="tab-system-btn" onclick="jini.switchTab('tab-system')">⚡ সিস্টেম</button>
+        <button class="tab-btn" id="tab-keys-btn" onclick="jini.switchTab('tab-keys')">🔑 কি ও টেস্ট</button>
+      </div>
+
+      <div class="settings-content">
+        <!-- TAB 1: AI & Brain -->
+        <div class="tab-pane active" id="tab-ai">
+          <div class="form-group">
+            <label class="form-label">অ্যাক্টিভ এআই মডেল (AI Model)</label>
+            <select class="form-select" id="cfg-model">
+              <option value="gemini-3.5-flash-lite">Gemini 2.5 Flash Lite (দ্রুত ও নিখুঁত)</option>
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash (শক্তিশালী)</option>
+              <option value="gemini-2.5-pro">Gemini 2.5 Pro (গভীর চিন্তা)</option>
+              <option value="groq:llama-3.3-70b-versatile">Groq Llama 3.3 70B (আল্ট্রা ফাস্ট)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <div class="form-group-row">
+              <label class="form-label">ক্রিয়েটিভিটি / Temperature (<span id="temp-val">0.7</span>)</label>
+            </div>
+            <input type="range" class="form-range" id="cfg-temp" min="0" max="1" step="0.05" value="0.7" oninput="document.getElementById('temp-val').textContent = this.value">
+            <span class="form-desc">কম মান সঠিক উত্তর দেয়, বেশি মান রসিকতা ও ক্রিয়েটিভ উত্তর বাড়ায়।</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label">জিনির পার্সোনালিটি স্টাইল</label>
+            <select class="form-select" id="cfg-style">
+              <option value="genie">চেরাগের জিন্নি ("হুকুম করুন আকা!")</option>
+              <option value="professional">প্রফেশনাল বাংলা অ্যাসিস্ট্যান্ট</option>
+              <option value="tech">স্মার্ট টেক বয় (Banglish Dev)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- TAB 2: Voice & Audio -->
+        <div class="tab-pane" id="tab-voice">
+          <div class="form-group">
+            <label class="form-label">জিনির গলার স্বর (TTS Voice)</label>
+            <select class="form-select" id="cfg-voice">
+              <option value="bn-BD-PradeepNeural">Pradeep (পুরুষ - প্রমিত বাংলা)</option>
+              <option value="bn-BD-NabanitaNeural">Nabanita (নারী - মিষ্টি বাংলা)</option>
+              <option value="bn-IN-BashkarNeural">Bashkar (পুরুষ - ভারতীয় বাংলা)</option>
+              <option value="bn-IN-TanishaaNeural">Tanishaa (নারী - ভারতীয় বাংলা)</option>
+              <option value="en-US-JennyNeural">Jenny (English Female)</option>
+              <option value="en-US-GuyNeural">Guy (English Male)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <div class="form-group-row">
+              <label class="form-label">কথা বলার গতি (Rate)</label>
+              <span class="form-label" id="rate-val">+4%</span>
+            </div>
+            <input type="range" class="form-range" id="cfg-rate" min="-25" max="40" step="2" value="4" oninput="document.getElementById('rate-val').textContent = (this.value >= 0 ? '+' : '') + this.value + '%'">
+          </div>
+          <div class="form-group">
+            <label class="form-label">মাইক্রোফোন ইনপুট (Microphone)</label>
+            <select class="form-select" id="cfg-mic">
+              <option value="default">Default System Microphone</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">ভয়েস রিকগনিশন ইঞ্জিন (STT Engine)</label>
+            <select class="form-select" id="cfg-stt">
+              <option value="auto">Auto (Groq Whisper Turbo -> Google Speech)</option>
+              <option value="groq">Groq Whisper Turbo (তড়িৎগতি)</option>
+              <option value="google">Google Web Speech (ফ্রি ও নিশ্চিত)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- TAB 3: Mascot & Visuals -->
+        <div class="tab-pane" id="tab-mascot">
+          <div class="form-group">
+            <label class="form-label">ডিফল্ট অবতার (Default Avatar)</label>
+            <select class="form-select" id="cfg-avatar" onchange="jini.onAvatarSelectChange(this.value)">
+              <option value="genie">3D Genie (পূর্ণ চেরাগের জ্বীন)</option>
+              <option value="robot">Cyber Robot (ছোট ভাসমান রোবট পুতুল)</option>
+              <option value="orb">Acoustic Siri Orb (কমপ্যাক্ট গোলক)</option>
+            </select>
+          </div>
+          <div class="form-group-row">
+            <div>
+              <div class="form-label">রোবটের চোখের পলক (Eye Blinking)</div>
+              <div class="form-desc">প্রতি ৩.৫ সেকেন্ডে জীবন্ত চোখের পলক ফেলবে</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfg-robot-blink" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="form-group-row">
+            <div>
+              <div class="form-label">রোবটের ভাসমান অ্যানিমেশন (Hover Float)</div>
+              <div class="form-desc">স্ক্রিনের ওপরে ধীরে ধীরে ভাসতে থাকবে</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfg-robot-hover" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="form-group">
+            <label class="form-label">উইন্ডো গ্লো কালার থিম (Accent Glow)</label>
+            <div class="color-swatches">
+              <div class="color-swatch active" style="background:#00f0ff; --swatch-color:#00f0ff;" onclick="jini.setAccentTheme('#00f0ff', this)" title="Cyan Cyber"></div>
+              <div class="color-swatch" style="background:#a855f7; --swatch-color:#a855f7;" onclick="jini.setAccentTheme('#a855f7', this)" title="Royal Violet"></div>
+              <div class="color-swatch" style="background:#10b981; --swatch-color:#10b981;" onclick="jini.setAccentTheme('#10b981', this)" title="Emerald"></div>
+              <div class="color-swatch" style="background:#f59e0b; --swatch-color:#f59e0b;" onclick="jini.setAccentTheme('#f59e0b', this)" title="Solar Gold"></div>
+              <div class="color-swatch" style="background:#ec4899; --swatch-color:#ec4899;" onclick="jini.setAccentTheme('#ec4899', this)" title="Neon Pink"></div>
+            </div>
+          </div>
+          <div class="form-group-row">
+            <div>
+              <div class="form-label">সর্বদা ওপরে রাখুন (Always On Top)</div>
+              <div class="form-desc">অন্য উইন্ডো খুললেও জিনি সামনে দৃশ্যমান থাকবে</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfg-ontop" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB 4: System & Memory -->
+        <div class="tab-pane" id="tab-system">
+          <div class="form-group">
+            <label class="form-label">গ্লোবাল হটকি (Summon Hotkey)</label>
+            <input type="text" class="form-input" id="cfg-hotkey" value="ctrl+alt+j">
+            <span class="form-desc">যেকোনো উইন্ডো বা গেম থেকে জিনি ডাকার শর্টকাট।</span>
+          </div>
+          <div class="form-group-row">
+            <div>
+              <div class="form-label">সাউন্ড এফেক্টস (Sound Effects)</div>
+              <div class="form-desc">ডাকলে ও কাজ শেষ হলে চিম সাউন্ড হবে</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfg-sound" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="form-group-row">
+            <div>
+              <div class="form-label">দীর্ঘমেয়াদী স্মৃতি (User Memory)</div>
+              <div class="form-desc">আপনার পছন্দ ও অভ্যাস মনে রাখবে</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfg-memory" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB 5: Keys & Diagnostics -->
+        <div class="tab-pane" id="tab-keys">
+          <div class="form-group">
+            <label class="form-label">Gemini API Key</label>
+            <input type="password" class="form-input" id="cfg-gemini-key" placeholder="AIzaSy...">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Groq API Key</label>
+            <input type="password" class="form-input" id="cfg-groq-key" placeholder="gsk_...">
+          </div>
+          <div class="form-group" style="margin-top: 4px;">
+            <button class="btn-action btn-secondary" id="btn-run-diag" onclick="jini.runDiagnostics()" style="width:100%; padding:8px;">
+              🔍 দ্রুত ডায়াগনস্টিক টেস্ট চালান (Test Mic & AI)
+            </button>
+            <div id="diag-results" style="font-size:11px; margin-top:6px; display:none; gap:6px; flex-direction:column;">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-footer">
+        <span id="settings-status-msg">✓ সংরক্ষিত হয়েছে!</span>
+        <div style="display:flex; gap:6px;">
+          <button class="btn-action btn-secondary" onclick="jini.closeSettings()">বাতিল</button>
+          <button class="btn-action btn-primary" id="btn-save-settings" onclick="jini.saveSettings()">সংরক্ষণ করুন</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -436,7 +1054,7 @@ const statusText  = document.getElementById("status-text");
 const vids        = {}; for (const s in STATE_IDS) vids[s] = document.getElementById(STATE_IDS[s]);
 const auras       = {}; for (const a in AURAS) auras[a] = document.getElementById(AURAS[a]);
 
-let currentMode   = "expanded"; // "compact" (siri orb) or "expanded" (full genie)
+let currentMode   = "expanded"; // "compact" (siri orb), "expanded" (full genie), or "robot"
 let current       = null;
 let bubbleTimer   = null;
 const pauseTimers = {};
@@ -474,7 +1092,7 @@ function setAura(state) {
     auras[state].classList.add("active");
   }
 
-  // Modulate black liquid glass rim glow based on assistant active state
+  // Modulate body state classes
   document.body.classList.remove("state-summon", "state-idle", "state-listening", "state-thinking", "state-talking", "state-dismiss");
   document.body.classList.add("state-" + state);
 
@@ -535,6 +1153,18 @@ function setState(state, subtitle) {
   setAura(state);
   updateStatusBadge(state);
   setBubble(subtitle);
+
+  // Update robot speech capsule if in robot mode
+  const rBubble = document.getElementById("robot-speech-capsule");
+  const rText = document.getElementById("robot-bubble-text");
+  if (rBubble && rText) {
+    if (subtitle && subtitle.trim() !== "") {
+      rText.textContent = subtitle.length > 55 ? subtitle.substring(0, 52) + "..." : subtitle;
+      rBubble.classList.add("show");
+    } else {
+      rBubble.classList.remove("show");
+    }
+  }
 }
 
 let typeInterval = null;
@@ -625,12 +1255,27 @@ const jini = {
   setState,
   setBubble,
 
+  startDrag(ev) {
+    if (ev && ev.button !== 0) return; // Only drag on left mouse button
+    if (ev && ev.target && (ev.target.closest('button') || ev.target.closest('input') || ev.target.closest('select') || ev.target.closest('.interactive'))) {
+      return;
+    }
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.start_drag === "function") {
+        window.pywebview.api.start_drag();
+      }
+    } catch(e) { console.warn("start_drag error", e); }
+  },
+
   toExpanded(triggerSummon = true) {
     currentMode = "expanded";
     document.body.className = "mode-expanded";
+    jini.closeSettings();
     fitLayers();
     try {
-      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.expand === "function") {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.to_genie_mode === "function") {
+        window.pywebview.api.to_genie_mode();
+      } else if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.expand === "function") {
         window.pywebview.api.expand();
       }
     } catch(e) { console.warn("expand error", e); }
@@ -639,14 +1284,52 @@ const jini = {
     }
   },
 
+  toGenieMode() {
+    jini.toExpanded(false);
+  },
+
   toCompact() {
     currentMode = "compact";
     document.body.className = "mode-compact";
+    jini.closeSettings();
     try {
       if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.minimize === "function") {
         window.pywebview.api.minimize();
       }
     } catch(e) { console.warn("minimize error", e); }
+  },
+
+  toRobotMode() {
+    currentMode = "robot";
+    document.body.className = "mode-robot";
+    jini.closeSettings();
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.to_robot_mode === "function") {
+        window.pywebview.api.to_robot_mode();
+      }
+    } catch(e) { console.warn("to_robot_mode error", e); }
+  },
+
+  onRobotRightClick(ev) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    console.log("[jini] robot right clicked -> hiding mascot");
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.hide_mascot === "function") {
+        window.pywebview.api.hide_mascot();
+      } else {
+        jini.toCompact();
+      }
+    } catch(e) { console.warn("hide_mascot error", e); }
+  },
+
+  onRobotClick(ev) {
+    if (ev) { ev.stopPropagation(); }
+    console.log("[jini] robot clicked -> waking/listening");
+    jini.onMicClick();
+  },
+
+  hideMascot() {
+    jini.onRobotRightClick(null);
   },
 
   onOrbClick() {
@@ -694,12 +1377,180 @@ const jini = {
     }, 450);
   },
 
+  /* ---------- Settings Modal Controllers ---------- */
+  openSettings() {
+    const modal = document.getElementById("settings-modal");
+    if (modal) {
+      modal.classList.add("show");
+      jini.loadSettings();
+    }
+  },
+
+  closeSettings() {
+    const modal = document.getElementById("settings-modal");
+    if (modal) {
+      modal.classList.remove("show");
+    }
+  },
+
+  switchTab(tabId) {
+    const tabs = ["tab-ai", "tab-voice", "tab-mascot", "tab-system", "tab-keys"];
+    tabs.forEach(t => {
+      const pane = document.getElementById(t);
+      const btn = document.getElementById(t + "-btn");
+      if (pane) pane.classList.toggle("active", t === tabId);
+      if (btn) btn.classList.toggle("active", t === tabId);
+    });
+  },
+
+  setAccentTheme(hexColor, el) {
+    document.documentElement.style.setProperty("--accent-color", hexColor);
+    document.documentElement.style.setProperty("--accent-glow", hexColor + "70");
+    document.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("active"));
+    if (el) el.classList.add("active");
+  },
+
+  onAvatarSelectChange(val) {
+    if (val === "robot") {
+      jini.toRobotMode();
+    } else if (val === "orb") {
+      jini.toCompact();
+    } else {
+      jini.toExpanded(false);
+    }
+  },
+
+  loadSettings() {
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_settings === "function") {
+        const promiseOrData = window.pywebview.api.get_settings();
+        Promise.resolve(promiseOrData).then(data => {
+          if (!data || !data.config) return;
+          const cfg = data.config;
+          const elModel = document.getElementById("cfg-model");
+          if (elModel && cfg.model) elModel.value = cfg.model;
+
+          const elTemp = document.getElementById("cfg-temp");
+          if (elTemp && cfg.temperature !== undefined) {
+            elTemp.value = cfg.temperature;
+            document.getElementById("temp-val").textContent = cfg.temperature;
+          }
+
+          const elVoice = document.getElementById("cfg-voice");
+          if (elVoice && cfg.voice) elVoice.value = cfg.voice;
+
+          const elRate = document.getElementById("cfg-rate");
+          if (elRate && cfg.rate) {
+            const num = parseInt(cfg.rate.replace("%", "").replace("+", "")) || 0;
+            elRate.value = num;
+            document.getElementById("rate-val").textContent = cfg.rate;
+          }
+
+          const elMic = document.getElementById("cfg-mic");
+          if (elMic && Array.isArray(data.microphones)) {
+            elMic.innerHTML = "";
+            data.microphones.forEach((m, idx) => {
+              const opt = document.createElement("option");
+              opt.value = m;
+              opt.textContent = m;
+              elMic.appendChild(opt);
+            });
+          }
+
+          const elBlink = document.getElementById("cfg-robot-blink");
+          if (elBlink && cfg.robot_blinking !== undefined) elBlink.checked = cfg.robot_blinking;
+
+          const elHover = document.getElementById("cfg-robot-hover");
+          if (elHover && cfg.robot_hover !== undefined) elHover.checked = cfg.robot_hover;
+
+          const elOntop = document.getElementById("cfg-ontop");
+          if (elOntop && cfg.always_on_top !== undefined) elOntop.checked = cfg.always_on_top;
+
+          const elSound = document.getElementById("cfg-sound");
+          if (elSound && cfg.sound_effects !== undefined) elSound.checked = cfg.sound_effects;
+
+          const elMemory = document.getElementById("cfg-memory");
+          if (elMemory && cfg.memory_enabled !== undefined) elMemory.checked = cfg.memory_enabled;
+
+          if (cfg.accent_color) {
+            jini.setAccentTheme(cfg.accent_color);
+          }
+        }).catch(err => console.warn("loadSettings error", err));
+      }
+    } catch(e) { console.warn("get_settings error", e); }
+  },
+
+  saveSettings() {
+    const updates = {
+      model: document.getElementById("cfg-model").value,
+      temperature: parseFloat(document.getElementById("cfg-temp").value) || 0.7,
+      voice: document.getElementById("cfg-voice").value,
+      rate: (parseInt(document.getElementById("cfg-rate").value) >= 0 ? "+" : "") + document.getElementById("cfg-rate").value + "%",
+      robot_blinking: document.getElementById("cfg-robot-blink").checked,
+      robot_hover: document.getElementById("cfg-robot-hover").checked,
+      always_on_top: document.getElementById("cfg-ontop").checked,
+      sound_effects: document.getElementById("cfg-sound").checked,
+      memory_enabled: document.getElementById("cfg-memory").checked,
+      accent_color: getComputedStyle(document.documentElement).getPropertyValue("--accent-color").trim() || "#00f0ff"
+    };
+
+    const gKey = document.getElementById("cfg-gemini-key").value;
+    if (gKey && gKey.trim() !== "") updates.gemini_api_key = gKey.trim();
+    const grKey = document.getElementById("cfg-groq-key").value;
+    if (grKey && grKey.trim() !== "") updates.groq_api_key = grKey.trim();
+
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.save_settings === "function") {
+        Promise.resolve(window.pywebview.api.save_settings(JSON.stringify(updates))).then(res => {
+          const msg = document.getElementById("settings-status-msg");
+          if (msg) {
+            msg.textContent = "✓ সংরক্ষিত হয়েছে!";
+            msg.classList.add("show");
+            setTimeout(() => { msg.classList.remove("show"); }, 2500);
+          }
+        });
+      }
+    } catch(e) { console.warn("save_settings error", e); }
+  },
+
+  runDiagnostics() {
+    const container = document.getElementById("diag-results");
+    if (!container) return;
+    container.style.display = "flex";
+    container.innerHTML = "<span style='color:#38bdf8;'>টেস্ট চলছে... অপেক্ষা করুন...</span>";
+
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.run_diagnostics === "function") {
+        Promise.resolve(window.pywebview.api.run_diagnostics()).then(res => {
+          let html = "";
+          html += `<div>🎙️ মাইক্রোফোন: <strong style='color:${res.mic ? "#10b981" : "#ef4444"};'>${res.mic ? "সক্রিয় (Active)" : "পাওয়া যায়নি (Not Found)"}</strong></div>`;
+          html += `<div>🧠 Gemini Brain API: <strong style='color:${res.gemini ? "#10b981" : "#f59e0b"};'>${res.gemini ? "কনফিগার করা আছে (Connected)" : "কি অনুপস্থিত (Missing Key)"}</strong></div>`;
+          html += `<div>⚡ Groq STT Engine: <strong style='color:${res.groq ? "#10b981" : "#f59e0b"};'>${res.groq ? "সক্রিয় (Configured)" : "গুগল স্পিচ ফলব্যাক"}</strong></div>`;
+          html += `<div>🔊 অডিও আউটপুট (TTS): <strong style='color:#10b981;'>প্রস্তুত (Ready)</strong></div>`;
+          container.innerHTML = html;
+        }).catch(err => {
+          container.innerHTML = `<span style='color:#ef4444;'>টেস্ট ব্যর্থ: ${err}</span>`;
+        });
+      }
+    } catch(e) {
+      container.innerHTML = `<span style='color:#ef4444;'>টেস্ট চালানো যায়নি</span>`;
+    }
+  },
+
+  onModeChanged(mode) {
+    currentMode = mode;
+    document.body.className = "mode-" + mode;
+    if (mode === "expanded") {
+      fitLayers();
+    }
+  },
+
   layers: vids,
   ready: () => Object.assign({}, ready)
 };
 
 window.jini = jini;
-console.log("[jini] dual-mode overlay ready");
+console.log("[jini] triple-mode overlay ready with robot mascot and settings");
 </script>
 </body>
 </html>

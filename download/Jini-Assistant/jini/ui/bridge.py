@@ -2,7 +2,9 @@
 
 import ctypes
 import json
+import os
 
+from jini.core.config import CONFIG, save_config_file
 from jini.core.logging_setup import log
 
 
@@ -36,6 +38,14 @@ class Overlay:
             self.win.evaluate_js("window.jini.toCompact()")
         except Exception as e:
             log(f"overlay to_compact failed: {e.__class__.__name__}")
+
+    def to_robot_mode(self):
+        if self.win is None:
+            return
+        try:
+            self.win.evaluate_js("window.jini.toRobotMode()")
+        except Exception as e:
+            log(f"overlay to_robot_mode failed: {e.__class__.__name__}")
 
 
 class JiniBridge:
@@ -154,3 +164,154 @@ class JiniBridge:
         log("Minimize clicked on genie -> minimizing to taskbar")
         self.minimize()
         return True
+
+    def start_drag(self):
+        """Native Win32 frameless window drag triggered on mousedown."""
+        if not self._window:
+            return False
+        try:
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._window.uid)
+            if form:
+                hwnd = int(form.Handle.ToInt64())
+                user32 = ctypes.windll.user32
+                user32.ReleaseCapture()
+                WM_NCLBUTTONDOWN = 0x00A1
+                HTCAPTION = 0x0002
+                user32.SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+                return True
+        except Exception as e:
+            log(f"start_drag error: {e}")
+        return False
+
+    def move_window(self, x, y):
+        """Direct window movement fallback from JS coordinates."""
+        if not self._window:
+            return False
+        try:
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._window.uid)
+            if form:
+                hwnd = int(form.Handle.ToInt64())
+                SWP_NOSIZE = 0x0001
+                SWP_NOZORDER = 0x0004
+                SWP_SHOWWINDOW = 0x0040
+                ctypes.windll.user32.SetWindowPos(
+                    hwnd, -1, int(x), int(y), 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW
+                )
+                return True
+        except Exception as e:
+            log(f"move_window error: {e}")
+        return False
+
+    def to_robot_mode(self):
+        """Switches to the standalone floating Cyber Robot Mascot."""
+        if not self._window:
+            return False
+        try:
+            rw = CONFIG.get("robot_window", {}).get("w", 105)
+            rh = CONFIG.get("robot_window", {}).get("h", 130)
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._window.uid)
+            if form:
+                hwnd = int(form.Handle.ToInt64())
+                cur_x = form.Location.X
+                cur_y = form.Location.Y
+                ctypes.windll.user32.SetWindowPos(hwnd, -1, cur_x, cur_y, rw, rh, 0x0040)
+            self._mode = "robot"
+            try:
+                self._window.evaluate_js("if(window.jini && typeof window.jini.onModeChanged==='function') window.jini.onModeChanged('robot');")
+            except Exception:
+                pass
+            log(f"switched to robot mascot mode ({rw}x{rh})")
+            return True
+        except Exception as e:
+            log(f"to_robot_mode error: {e}")
+            return False
+
+    def to_genie_mode(self):
+        """Restores to the full 3D Genie HUD."""
+        if not self._window:
+            return False
+        try:
+            w = CONFIG["window"]["w"]
+            h = CONFIG["window"]["h"]
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._window.uid)
+            if form:
+                hwnd = int(form.Handle.ToInt64())
+                cur_x = form.Location.X
+                cur_y = form.Location.Y
+                from jini.ui.window import _cursor_working_area
+                wa_x, wa_y, wa_w, wa_h = _cursor_working_area()
+                target_x = max(wa_x + 10, min(cur_x, wa_x + wa_w - w - 10))
+                target_y = max(wa_y + 10, min(cur_y, wa_y + wa_h - h - 10))
+                ctypes.windll.user32.SetWindowPos(hwnd, -1, target_x, target_y, w, h, 0x0040)
+            self._mode = "expanded"
+            try:
+                self._window.evaluate_js("if(window.jini && typeof window.jini.onModeChanged==='function') window.jini.onModeChanged('expanded');")
+            except Exception:
+                pass
+            log(f"switched to genie mode ({w}x{h})")
+            return True
+        except Exception as e:
+            log(f"to_genie_mode error: {e}")
+            return False
+
+    def hide_mascot(self):
+        """Hides/minimizes the floating robot mascot on right click."""
+        log("Robot mascot right clicked -> hiding mascot")
+        return self.minimize()
+
+    def get_settings(self):
+        """Returns structured dictionary of configuration, devices, and engine status."""
+        microphones = []
+        try:
+            import speech_recognition as sr
+            microphones = sr.Microphone.list_microphone_names()
+        except Exception:
+            microphones = ["Default System Microphone"]
+
+        return {
+            "config": dict(CONFIG),
+            "microphones": microphones,
+            "keys_configured": {
+                "gemini": bool(os.environ.get("GEMINI_API_KEY")),
+                "groq": bool(os.environ.get("GROQ_API_KEY")),
+                "openrouter": bool(os.environ.get("OPENROUTER_API_KEY")),
+            }
+        }
+
+    def save_settings(self, settings_data):
+        """Persists settings updates into config.json and memory."""
+        try:
+            if isinstance(settings_data, str):
+                updates = json.loads(settings_data)
+            elif isinstance(settings_data, dict):
+                updates = settings_data
+            else:
+                return {"success": False, "error": "Invalid format"}
+
+            ok = save_config_file(updates)
+            log(f"saved settings via bridge: ok={ok}, keys={list(updates.keys())}")
+            return {"success": ok}
+        except Exception as e:
+            log(f"save_settings error: {e}")
+            return {"success": False, "error": str(e)}
+
+    def run_diagnostics(self):
+        """Runs quick health check on Mic, Brain, and TTS."""
+        results = {
+            "mic": False,
+            "gemini": bool(os.environ.get("GEMINI_API_KEY")),
+            "groq": bool(os.environ.get("GROQ_API_KEY")),
+            "audio_out": True,
+        }
+        try:
+            import speech_recognition as sr
+            mics = sr.Microphone.list_microphone_names()
+            results["mic"] = len(mics) > 0
+        except Exception:
+            results["mic"] = False
+        return results

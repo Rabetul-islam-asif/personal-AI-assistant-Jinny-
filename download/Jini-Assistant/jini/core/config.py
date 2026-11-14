@@ -34,10 +34,23 @@ _load_env_fallback()
 CONFIG = {
     "voice": "bn-BD-PradeepNeural",   # the character's voice (unchanged from V1)
     "rate": "+4%",
-    "model": "gemini-flash-latest",
+    "model": "gemini-3.5-flash-lite",
     "window": {"w": 470, "h": 620, "margin": 36},
     "compact_window": {"w": 86, "h": 86, "margin": 36},
-    "default_mode": "expanded",        # "compact" (Siri Orb) | "expanded" (Full Genie)
+    "robot_window": {"w": 105, "h": 130, "margin": 36},
+    "default_mode": "expanded",        # "compact" (Siri Orb) | "expanded" (Full Genie) | "robot"
+    "active_avatar": "genie",          # "genie" | "robot" | "orb"
+    "robot_blinking": True,
+    "robot_hover": True,
+    "robot_scale": 1.0,
+    "accent_color": "#00f0ff",
+    "always_on_top": True,
+    "temperature": 0.7,
+    "system_style": "genie",
+    "volume": 1.0,
+    "pitch": "+0Hz",
+    "sound_effects": True,
+    "launch_on_startup": False,
     "visible_at_boot": True,          # Always visible: Siri Orb in standby
     "boot_hint": True,
     "hotkey": "ctrl+alt+j",
@@ -46,6 +59,15 @@ CONFIG = {
     "wake_threshold": 0.5,
     "command_max_s": 9,
     "history_turns": 10,
+    # ---- Modernization Engine Flags ---------------------------------------
+    "voice_pipeline": "modular",       # "legacy" | "modular" | "live"
+    "stt_engine": "auto",              # "auto" (groq -> google -> gemini) | "groq" | "google"
+    "groq_stt_model": "whisper-large-v3-turbo",
+    "vad_mode": "auto",                # "auto" (silero -> rms) | "silero" | "rms"
+    "tts_mode": "clause_pipelined",    # "clause_pipelined" | "file_cached"
+    "memory_enabled": True,            # SQLite profile facts & conversation FTS
+    "memory_db": os.path.join(BASE_DIR, "data", "memory.db"),
+    "memory_facts_limit": 15,
 }
 
 # Optional user overrides via config.json (deep merge, top-level keys only)
@@ -62,6 +84,40 @@ if os.path.exists(_CONFIG_PATH):
                     CONFIG[_k] = _v
     except Exception:
         pass
+
+
+def save_config_file(updates: dict) -> bool:
+    """Atomic update of in-memory CONFIG and persistence to config.json."""
+    if not isinstance(updates, dict):
+        return False
+    try:
+        for k, v in updates.items():
+            if isinstance(v, dict) and isinstance(CONFIG.get(k), dict):
+                CONFIG[k].update(v)
+            else:
+                CONFIG[k] = v
+
+        current_disk = {}
+        if os.path.exists(_CONFIG_PATH):
+            try:
+                with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
+                    current_disk = json.load(f)
+            except Exception:
+                current_disk = {}
+
+        for k, v in updates.items():
+            if isinstance(v, dict) and isinstance(current_disk.get(k), dict):
+                current_disk[k].update(v)
+            else:
+                current_disk[k] = v
+
+        tmp_path = _CONFIG_PATH + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(current_disk, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, _CONFIG_PATH)
+        return True
+    except Exception:
+        return False
 
 # Character's lines
 L = {

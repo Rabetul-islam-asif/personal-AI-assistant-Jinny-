@@ -60,10 +60,15 @@ def window_geometry(mode="compact"):
     if mode == "compact":
         w = CONFIG.get("compact_window", {}).get("w", 86)
         h = CONFIG.get("compact_window", {}).get("h", 86)
+        margin = CONFIG.get("compact_window", {}).get("margin", 36)
+    elif mode == "robot":
+        w = CONFIG.get("robot_window", {}).get("w", 105)
+        h = CONFIG.get("robot_window", {}).get("h", 130)
+        margin = CONFIG.get("robot_window", {}).get("margin", 36)
     else:
         w = CONFIG["window"]["w"]
         h = CONFIG["window"]["h"]
-    margin = CONFIG["window"]["margin"]
+        margin = CONFIG["window"]["margin"]
     sw, sh = screen_size()
     return max(0, sw - w - margin), max(0, sh - h - margin - 40), w, h
 
