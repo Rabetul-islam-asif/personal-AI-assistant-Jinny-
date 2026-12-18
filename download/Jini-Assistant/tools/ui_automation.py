@@ -1,33 +1,36 @@
 """
 Project Jini - Windows UI Automation (UIA) & Window Management Engine.
 Provides DPI-safe window focusing, control clicking, and accessibility-tree inspection.
-Uses ctypes / Win32 APIs with graceful fallback to PyAutoGUI.
+Delegates element table & safe actions through DesktopDriver with zero blind Enter fallbacks.
 """
 from __future__ import annotations
 
 import sys
-import time
 from typing import List, Optional
 
 from jini.core.logging_setup import log
+from jini.desktop.elements import AxElementTable
+from jini.desktop.python_driver import PythonDesktopDriver
+from jini.safety.modes import ExecutionMode
 
 try:
     import uiautomation as auto
 except Exception:
     auto = None
 
-try:
-    import pyautogui
-except Exception:
-    pyautogui = None
-
 
 class WindowsUIAutomation:
-    """Windows UI Automation helper targeting controls by AutomationId and Name."""
+    """Windows UI Automation helper targeting controls safely via UIA and DesktopDriver."""
 
-    def __init__(self):
+    def __init__(self, driver: Optional[PythonDesktopDriver] = None):
         self.is_windows = sys.platform == "win32"
         self.has_uia = auto is not None
+        self._driver = driver
+
+    def _get_driver(self) -> PythonDesktopDriver:
+        if self._driver is None:
+            self._driver = PythonDesktopDriver(enable_hooks=False)
+        return self._driver
 
     def focus_window(self, title_substr: str) -> bool:
         """Finds and brings window containing title_substr to foreground."""
@@ -45,39 +48,16 @@ class WindowsUIAutomation:
             except Exception:
                 pass
 
-        # Native ctypes fallback
         try:
-            import ctypes
-            user32 = ctypes.windll.user32
-
-            found_hwnd = None
-
-            def enum_proc(hwnd, _lparam):
-                nonlocal found_hwnd
-                if user32.IsWindowVisible(hwnd):
-                    length = user32.GetWindowTextLengthW(hwnd)
-                    if length > 0:
-                        buff = ctypes.create_unicode_buffer(length + 1)
-                        user32.GetWindowTextW(hwnd, buff, length + 1)
-                        if title_substr.lower() in buff.value.lower():
-                            found_hwnd = hwnd
-                            return False
-                return True
-
-            EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-            user32.EnumWindows(EnumWindowsProc(enum_proc), 0)
-
-            if found_hwnd:
-                user32.ShowWindow(found_hwnd, 9)  # SW_RESTORE
-                user32.SetForegroundWindow(found_hwnd)
-                return True
+            return self._get_driver().focus_window(title_substr)
         except Exception as e:
             log(f"focus_window error: {e}")
-
         return False
 
     def click_control(self, window_title: str, control_name: str) -> bool:
-        """Clicks a button or control inside a target window without blind coordinates."""
+        """Click a named control inside window_title without blind coordinate or Enter fallbacks."""
+        if not self.is_windows:
+            return False
         if self.has_uia:
             try:
                 win = auto.WindowControl(searchDepth=1, SubName=window_title)
@@ -89,38 +69,57 @@ class WindowsUIAutomation:
             except Exception:
                 pass
 
-        # Fallback via PyAutoGUI
-        if pyautogui is not None and self.focus_window(window_title):
-            time.sleep(0.1)
-            pyautogui.press("enter")
-            return True
-
+        # Safe fallback via element table match (never presses blind Enter)
+        try:
+            table = self.read_ax_tree(target_app=window_title)
+            q = (control_name or "").strip().lower()
+            for el in table:
+                if not el.is_password and el.enabled and q and q == el.name.strip().lower():
+                    res = self._get_driver().execute(
+                        {"verb": "el_press", "args": {"index": el.index}},
+                        mode=ExecutionMode.BACKGROUND,
+                        target_el=el,
+                        ax_table=table,
+                    )
+                    return bool(res.ok)
+        except Exception:
+            pass
         return False
+
+    def read_ax_tree(self, target_app: Optional[str] = None) -> AxElementTable:
+        """Return cached AxElementTable (#N elements) with password fields stripped."""
+        if not self.is_windows:
+            return AxElementTable()
+        return self._get_driver().read_ax_tree(target_app=target_app)
+
+    def click_element_by_index(
+        self,
+        index: int,
+        *,
+        target_app: Optional[str] = None,
+        mode: ExecutionMode = ExecutionMode.BACKGROUND,
+    ) -> bool:
+        """Click a control by #N index from the current AxElementTable."""
+        table = self.read_ax_tree(target_app=target_app)
+        el = table.get(index)
+        if el is None or el.is_password:
+            return False
+        res = self._get_driver().execute(
+            {"verb": "el_press", "args": {"index": el.index}},
+            mode=mode,
+            target_el=el,
+            ax_table=table,
+        )
+        return bool(res.ok)
 
     def list_open_windows(self) -> List[str]:
         """Returns list of visible top-level window titles."""
         if not self.is_windows:
             return []
-        titles = []
-        try:
-            import ctypes
-            user32 = ctypes.windll.user32
-
-            def enum_proc(hwnd, _lparam):
-                if user32.IsWindowVisible(hwnd):
-                    length = user32.GetWindowTextLengthW(hwnd)
-                    if length > 0:
-                        buff = ctypes.create_unicode_buffer(length + 1)
-                        user32.GetWindowTextW(hwnd, buff, length + 1)
-                        title = buff.value.strip()
-                        if title and title not in titles and title not in ("Default IME", "MSCTFIME UI"):
-                            titles.append(title)
-                return True
-
-            EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-            user32.EnumWindows(EnumWindowsProc(enum_proc), 0)
-        except Exception:
-            pass
+        titles: List[str] = []
+        for win in self._get_driver().list_windows():
+            if win.title and win.title not in titles:
+                titles.append(win.title)
         return titles
 
 

@@ -72,3 +72,16 @@ def test_manual_trigger_barge_in():
 
     # Triggering when not talking returns False
     assert tc.trigger_barge_in() is False
+
+
+def test_calibrate_ambient_and_comma_not_incomplete():
+    from tools.turn_controller import is_incomplete_thought
+
+    tc = TurnController(energy_threshold=400.0, min_speech_ms=90)
+    tc.calibrate_ambient(800.0)
+    assert tc.idle_threshold >= 1160.0
+    assert tc.talking_threshold >= 2240.0
+
+    assert is_incomplete_thought("আযাযাযাযায়া,") is False
+    assert is_incomplete_thought("আমি বলছিলাম...") is True
+    assert is_incomplete_thought("আমি জানতে চাই এবং") is True

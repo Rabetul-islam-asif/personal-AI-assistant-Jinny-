@@ -1,5 +1,7 @@
 """Jini Audio processing package: TTS, audio output, and wake word detection."""
 
+from jini.audio.live_audio import LiveAudioOutput, LiveMicStreamer
+from jini.audio.live_session import LiveSession
 from jini.audio.stt import (
     BANGLISH_PRIME_PROMPT,
     transcribe,
@@ -17,6 +19,9 @@ __all__ = [
     "CloudWake",
     "LocalWake",
     "build_wake",
+    "LiveAudioOutput",
+    "LiveMicStreamer",
+    "LiveSession",
     "transcribe",
     "transcribe_groq",
     "transcribe_google",

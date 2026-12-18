@@ -80,3 +80,31 @@ def test_transcribe_all_tiers_fail_returns_none():
             text, how = transcribe(mock_rec, mock_audio)
             assert text is None
             assert how is None
+
+
+def test_stt_filters_hallucinations_and_silent_wav():
+    """Whisper noise loops, single ASCII letters, and silent WAV clips are filtered cleanly."""
+    import io
+    import wave
+
+    from jini.audio.stt import _audio_is_effectively_silent, _looks_like_hallucination
+
+    assert _looks_like_hallucination("A") is True
+    assert _looks_like_hallucination("...") is True
+    assert _looks_like_hallucination("আযাযাযাযায়া,") is True
+    assert _looks_like_hallucination("হ্যাঁ") is False
+    assert _looks_like_hallucination("1") is False
+    assert _looks_like_hallucination("Hey Jini") is False
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 4000)
+    assert _audio_is_effectively_silent(buf.getvalue()) is True
+
+    mock_client = MagicMock()
+    with patch("jini.audio.stt.get_groq_client", return_value=mock_client):
+        assert transcribe_groq(MockAudioData(buf.getvalue())) is None
+        mock_client.audio.transcriptions.create.assert_not_called()

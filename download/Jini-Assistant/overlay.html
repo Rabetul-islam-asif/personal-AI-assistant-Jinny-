@@ -15,6 +15,8 @@
   :root {
     --accent-color: #00f0ff;
     --accent-glow: rgba(0, 240, 255, 0.45);
+    --accent-soft: rgba(0, 240, 255, 0.16);
+    --accent-border: rgba(0, 240, 255, 0.45);
     --glass-bg: rgba(14, 17, 26, 0.96);
     --glass-blur: 36px;
   }
@@ -108,9 +110,15 @@
      ========================================================================= */
   body.mode-compact #stage,
   body.mode-compact #top-bar,
+  body.mode-compact #command-bar,
   body.mode-compact #bubble,
   body.mode-compact #settings-modal,
-  body.mode-compact #robot-container {
+  body.mode-compact #robot-container,
+  body.mode-compact .resize-handle {
+    display: none !important;
+  }
+
+  body.mode-robot .resize-handle {
     display: none !important;
   }
 
@@ -119,10 +127,43 @@
     display: none !important;
   }
 
+  /* Interactive 8-Direction Window Resize Handles */
+  .resize-handle {
+    position: fixed;
+    z-index: 2500;
+    pointer-events: auto;
+    user-select: none;
+  }
+  .resize-n  { top: 0; left: 14px; right: 14px; height: 7px; cursor: ns-resize; }
+  .resize-s  { bottom: 0; left: 14px; right: 14px; height: 8px; cursor: ns-resize; }
+  .resize-w  { left: 0; top: 14px; bottom: 14px; width: 7px; cursor: ew-resize; }
+  .resize-e  { right: 0; top: 14px; bottom: 14px; width: 8px; cursor: ew-resize; }
+  .resize-nw { top: 0; left: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+  .resize-ne { top: 0; right: 0; width: 16px; height: 16px; cursor: nesw-resize; }
+  .resize-sw { bottom: 0; left: 0; width: 16px; height: 16px; cursor: nesw-resize; }
+  .resize-se {
+    bottom: 2px; right: 2px; width: 22px; height: 22px;
+    cursor: nwse-resize;
+    display: flex; align-items: flex-end; justify-content: flex-end;
+    padding: 4px;
+  }
+  .resize-se::after {
+    content: "";
+    width: 10px; height: 10px;
+    border-right: 2px solid rgba(255, 255, 255, 0.35);
+    border-bottom: 2px solid rgba(255, 255, 255, 0.35);
+    border-bottom-right-radius: 4px;
+    transition: border-color 160ms ease;
+    pointer-events: none;
+  }
+  .resize-se:hover::after {
+    border-color: var(--accent-color);
+  }
+
   /* Deep Obsidian Black Liquid Glass Container */
   body.mode-expanded #root {
-    position: absolute; inset: 4px;
-    border-radius: 28px;
+    position: absolute; inset: 0;
+    border-radius: 24px;
     background: radial-gradient(135% 120% at 50% 0%, 
                 rgba(14, 17, 26, 0.96) 0%, 
                 rgba(6, 8, 14, 0.98) 45%, 
@@ -219,16 +260,23 @@
   }
 
   .action-buttons {
-    display: flex; align-items: center; gap: 5px;
+    display: flex; align-items: center; gap: 6px;
+    position: relative;
+    z-index: 150;
+    pointer-events: auto;
+    -webkit-app-region: no-drag;
   }
 
   .btn-icon {
-    width: 26px; height: 26px; border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    background: rgba(255, 255, 255, 0.08);
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.10);
     color: #f1f5f9; font-size: 13px; line-height: 1;
     display: flex; align-items: center; justify-content: center;
     cursor: pointer;
+    pointer-events: auto;
+    user-select: none;
+    -webkit-app-region: no-drag;
     transition: all 160ms ease;
     padding: 0;
   }
@@ -250,20 +298,146 @@
   }
 
   #btn-settings:hover {
-    background: rgba(0, 240, 255, 0.35);
-    border-color: rgba(0, 240, 255, 0.6);
-    box-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    box-shadow: 0 0 10px var(--accent-glow);
   }
 
   #btn-mic.listening {
-    background: rgba(0, 240, 255, 0.35);
-    border-color: rgba(0, 240, 255, 0.8);
-    box-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
+    background: var(--accent-soft);
+    border-color: var(--accent-color);
+    box-shadow: 0 0 12px var(--accent-glow);
     animation: micPulse 1.2s ease-in-out infinite;
   }
+
+  .mode-pill {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 12px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    background: rgba(56, 189, 248, 0.14);
+    color: #bae6fd;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    cursor: pointer;
+    pointer-events: auto;
+    -webkit-app-region: no-drag;
+    transition: all 150ms ease;
+    white-space: nowrap;
+  }
+  .mode-pill:hover {
+    background: rgba(56, 189, 248, 0.28);
+    border-color: rgba(56, 189, 248, 0.65);
+  }
+  .mode-pill.mode-drive {
+    border-color: rgba(251, 191, 36, 0.55);
+    background: rgba(245, 158, 11, 0.20);
+    color: #fde68a;
+  }
+  .mode-pill.mode-guide {
+    border-color: rgba(168, 85, 247, 0.55);
+    background: rgba(168, 85, 247, 0.20);
+    color: #e9d5ff;
+  }
+  .mode-pill.mode-dry-run {
+    border-color: rgba(148, 163, 184, 0.45);
+    background: rgba(148, 163, 184, 0.16);
+    color: #e2e8f0;
+  }
+
+  .stop-pill {
+    display: none;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 12px;
+    border: 1px solid rgba(248, 113, 113, 0.7);
+    background: rgba(220, 38, 38, 0.85);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    pointer-events: auto;
+    -webkit-app-region: no-drag;
+    white-space: nowrap;
+  }
+  .stop-pill.visible { display: inline-flex; align-items: center; gap: 4px; }
+  .stop-pill:hover { background: rgba(239, 68, 68, 1); }
+
+  #confirm-banner {
+    display: none;
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 92px;
+    z-index: 260;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+    color: #f8fafc;
+    -webkit-app-region: no-drag;
+  }
+  #confirm-banner.show { display: block; }
+  #command-bar {
+    display: none;
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    top: 56px;
+    z-index: 250;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 12px;
+    background: rgba(10, 15, 28, 0.94);
+    border: 1px solid var(--accent-border, rgba(0, 240, 255, 0.45));
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(14px);
+    -webkit-app-region: no-drag;
+  }
+  #command-bar.open { display: flex; }
+  #cmd-bar-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: #f8fafc;
+    font-size: 12px;
+    font-family: inherit;
+    padding: 4px 6px;
+  }
+  #cmd-bar-input::placeholder { color: #64748b; }
+  #btn-cmd-bar-send {
+    border: 1px solid rgba(0, 240, 255, 0.45);
+    background: rgba(0, 240, 255, 0.16);
+    color: #e0f2fe;
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #btn-cmd-bar-send:hover { background: rgba(0, 240, 255, 0.28); }
+  .confirm-title { font-size: 11px; font-weight: 700; color: #fbbf24; margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .confirm-summary { font-size: 12px; color: #e2e8f0; line-height: 1.35; margin-bottom: 8px; word-break: break-word; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .confirm-btn {
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .confirm-btn.cancel { background: rgba(255, 255, 255, 0.1); color: #e2e8f0; border-color: rgba(255, 255, 255, 0.2); }
+  .confirm-btn.approve { background: #10b981; color: #022c22; }
+  .confirm-btn.approve:hover { background: #34d399; }
   @keyframes micPulse {
-    0%, 100% { transform: scale(1); filter: drop-shadow(0 0 4px #00f0ff); }
-    50% { transform: scale(1.15); filter: drop-shadow(0 0 10px #00f0ff); }
+    0%, 100% { transform: scale(1); filter: drop-shadow(0 0 4px var(--accent-color)); }
+    50% { transform: scale(1.15); filter: drop-shadow(0 0 10px var(--accent-color)); }
   }
 
   /* Stage for Video Expression Layers */
@@ -401,15 +575,41 @@
     display: none !important;
   }
 
+  body.mode-robot,
+  body.mode-robot html,
   body.mode-robot #root {
     background: transparent !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
     overflow: visible !important;
   }
   body.mode-robot #root::before {
+    display: none !important;
+  }
+  body.mode-robot #robot-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    background: transparent;
+  }
+  body.mode-robot #robot-container:active {
+    cursor: grabbing;
+  }
+  #robot-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: none;
+    pointer-events: none;
+    z-index: 2;
+  }
+  body.mode-robot.robot-3d-active #robot-canvas {
+    display: block;
+  }
+  body.mode-robot.robot-3d-active #robot-avatar {
     display: none !important;
   }
 
@@ -510,240 +710,385 @@
 
   /* Compact Robot Speech Capsule */
   #robot-speech-capsule {
-    position: absolute; bottom: -8px; left: 50%;
-    transform: translateX(-50%) translateY(100%);
-    background: rgba(15, 23, 42, 0.94);
-    border: 1px solid rgba(0, 240, 255, 0.4);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 12px rgba(0, 240, 255, 0.25);
+    position: absolute; bottom: 4px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(10, 16, 32, 0.94);
+    border: 1px solid var(--accent-border);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72), 0 0 10px var(--accent-glow);
     border-radius: 12px;
-    padding: 6px 10px;
-    color: #f8fafc; font-size: 11px; font-weight: 500;
-    max-width: 140px; word-break: break-word;
+    padding: 4px 9px;
+    color: #f8fafc; font-size: 10.5px; font-weight: 500; line-height: 1.25;
+    width: max-content; max-width: 168px; max-height: 36px;
+    overflow: hidden; word-break: break-word;
     opacity: 0; pointer-events: none;
-    transition: opacity 200ms ease;
+    transition: opacity 180ms ease;
     white-space: normal; text-align: center;
-    backdrop-filter: blur(12px);
-    z-index: 1001;
+    z-index: 10;
   }
   #robot-speech-capsule.show {
     opacity: 1; pointer-events: auto;
   }
 
   /* =========================================================================
-     SETTINGS MODAL: Ultra-Modern Obsidian Glass Control Center
+     SETTINGS MODAL: Clean Desktop Preference Sheet
      ========================================================================= */
   #settings-modal {
-    position: absolute; inset: 8px;
-    background: radial-gradient(135% 120% at 50% 0%, rgba(14, 18, 28, 0.98) 0%, rgba(6, 8, 14, 0.99) 100%);
-    backdrop-filter: blur(36px) saturate(190%);
-    -webkit-backdrop-filter: blur(36px) saturate(190%);
-    border: 1px solid rgba(0, 240, 255, 0.3);
-    border-radius: 22px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.95), 0 0 25px rgba(0, 240, 255, 0.15);
+    position: absolute; inset: 6px;
+    background: rgba(13, 16, 23, 0.985);
+    backdrop-filter: blur(28px) saturate(160%);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 20px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     display: none; flex-direction: column;
     z-index: 500;
-    padding: 12px 14px 10px 14px;
-    animation: modalSlideUp 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    padding: 14px 16px 12px 16px;
+    animation: modalFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
+  #settings-modal ::-webkit-scrollbar { width: 5px; height: 5px; }
+  #settings-modal ::-webkit-scrollbar-track { background: transparent; }
+  #settings-modal ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 99px; }
 
   #settings-modal.show {
     display: flex;
   }
 
-  @keyframes modalSlideUp {
-    from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  @keyframes modalFadeIn {
+    from { opacity: 0; transform: translateY(8px) scale(0.985); }
     to { opacity: 1; transform: translateY(0) scale(1); }
   }
 
   .settings-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-bottom: 2px;
   }
 
   .settings-title {
-    color: #f1f5f9; font-size: 14px; font-weight: 700;
-    display: flex; align-items: center; gap: 6px;
+    color: #f8fafc; font-size: 14.5px; font-weight: 600;
+    letter-spacing: -0.015em;
+    display: flex; align-items: center; gap: 8px;
   }
+  .settings-title svg { color: var(--accent-color); opacity: 0.9; flex-shrink: 0; }
   .settings-title span.badge {
-    background: rgba(0, 240, 255, 0.15); color: #00f0ff;
-    font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 6px;
-    border: 1px solid rgba(0, 240, 255, 0.3);
+    font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    background: rgba(255, 255, 255, 0.05); color: #8b95a7;
+    font-size: 10px; font-weight: 500; padding: 2px 6px; border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
   }
 
   .btn-close {
-    width: 24px; height: 24px; border-radius: 50%;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    color: #cbd5e1; font-size: 13px;
+    width: 26px; height: 26px; border-radius: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: #8b95a7; font-size: 13px;
     display: flex; align-items: center; justify-content: center;
-    cursor: pointer; transition: all 150ms ease;
+    cursor: pointer; transition: background 140ms ease, color 140ms ease;
   }
   .btn-close:hover {
-    background: rgba(239, 68, 68, 0.25);
-    border-color: rgba(239, 68, 68, 0.5);
-    color: #fca5a5;
+    background: rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
   }
 
-  /* Settings Navigation Tabs */
+  /* Single-row Segmented Navigation */
   .settings-tabs {
-    display: flex; gap: 4px; padding: 8px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 3px;
+    padding: 3px;
+    margin: 10px 0 8px 0;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    overflow-x: hidden;
   }
   .tab-btn {
-    flex: 1; padding: 5px 6px; font-size: 11px; font-weight: 600;
-    border-radius: 8px; border: 1px solid transparent;
-    background: rgba(255, 255, 255, 0.04);
-    color: #94a3b8; cursor: pointer;
-    text-align: center; white-space: nowrap;
-    transition: all 160ms ease;
+    padding: 6px 4px; font-size: 11px; font-weight: 500;
+    border-radius: 7px; border: 1px solid transparent;
+    background: transparent;
+    color: #8b95a7; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background 140ms ease, color 140ms ease;
   }
+  .tab-btn svg { width: 13px; height: 13px; flex-shrink: 0; opacity: 0.72; }
   .tab-btn:hover {
-    color: #e2e8f0; background: rgba(255, 255, 255, 0.08);
+    color: #e2e8f0; background: rgba(255, 255, 255, 0.04);
   }
   .tab-btn.active {
-    background: rgba(0, 240, 255, 0.15);
-    border-color: rgba(0, 240, 255, 0.4);
-    color: #38bdf8;
-    box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   }
+  .tab-btn.active svg { color: var(--accent-color); opacity: 1; }
 
-  /* Tab Body & Sections */
+  /* Tab Body & Grouped Cards */
   .settings-content {
-    flex: 1; overflow-y: auto; padding: 10px 2px;
-    display: flex; flex-direction: column; gap: 12px;
+    flex: 1; overflow-y: auto; padding: 2px 2px 6px 0;
+    display: flex; flex-direction: column; gap: 10px;
   }
-  .settings-content::-webkit-scrollbar { width: 4px; }
-  .settings-content::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 4px; }
-
-  .tab-pane { display: none; flex-direction: column; gap: 11px; }
+  .tab-pane { display: none; flex-direction: column; gap: 12px; }
   .tab-pane.active { display: flex; }
 
-  .form-group {
-    display: flex; flex-direction: column; gap: 4px;
+  .settings-section {
+    display: flex; flex-direction: column; gap: 6px;
   }
+  .section-title {
+    color: #7c879c; font-size: 10.5px; font-weight: 600;
+    letter-spacing: 0.06em; text-transform: uppercase;
+    padding: 0 2px;
+  }
+  .settings-card {
+    background: rgba(255, 255, 255, 0.028);
+    border: 1px solid rgba(255, 255, 255, 0.065);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .settings-row {
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .settings-row:last-child { border-bottom: none; }
+  .settings-row-inline {
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .settings-row-inline:last-child { border-bottom: none; }
+
   .form-group-row {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
   .form-label {
-    color: #cbd5e1; font-size: 11.5px; font-weight: 600;
+    color: #eef2f7; font-size: 12px; font-weight: 500; line-height: 1.3;
   }
   .form-desc {
-    color: #64748b; font-size: 10px; margin-top: -2px;
+    color: #7d8799; font-size: 10.5px; line-height: 1.35;
+  }
+  .val-pill {
+    font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 10.5px; font-weight: 500;
+    color: #cbd5e1;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px; padding: 2px 7px;
   }
 
-  .form-input, .form-select, .form-textarea {
-    width: 100%; background: rgba(15, 23, 42, 0.8);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 8px; padding: 6px 9px;
-    color: #f8fafc; font-size: 11.5px;
-    outline: none; transition: border-color 160ms ease;
+  .form-input, .form-select {
+    width: 100%; background: #151923;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 8px; padding: 7px 10px;
+    color: #f1f5f9; font-size: 12px;
+    font-family: inherit;
+    outline: none; transition: border-color 140ms ease, box-shadow 140ms ease;
   }
-  .form-input:focus, .form-select:focus, .form-textarea:focus {
-    border-color: #00f0ff;
-    box-shadow: 0 0 8px rgba(0, 240, 255, 0.25);
+  .form-select {
+    appearance: none;
+    padding-right: 28px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b95a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 9px center;
   }
-  .form-textarea { resize: vertical; min-height: 48px; }
+  .form-input.mono-input {
+    font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    font-size: 11.5px;
+  }
+  .form-input:focus, .form-select:focus {
+    border-color: var(--accent-color);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .form-input::placeholder { color: #525d70; }
 
   .form-range {
-    width: 100%; accent-color: #00f0ff; cursor: pointer;
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 4px; border-radius: 99px;
+    background: rgba(255, 255, 255, 0.12);
+    outline: none; cursor: pointer;
+    margin: 4px 0 2px 0;
+  }
+  .form-range::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid var(--accent-color);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    cursor: pointer; transition: transform 120ms ease;
+  }
+  .form-range::-webkit-slider-thumb:hover { transform: scale(1.12); }
+
+  /* Preset Segmented Strip (Robot Size) */
+  .preset-group {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    background: rgba(0, 0, 0, 0.25); padding: 3px;
+    border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .preset-btn {
+    border: none; background: transparent; color: #8b95a7;
+    font-size: 11px; font-weight: 500; padding: 5px 4px;
+    border-radius: 6px; cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .preset-btn:hover { color: #e2e8f0; background: rgba(255, 255, 255, 0.05); }
+  .preset-btn.active {
+    background: rgba(255, 255, 255, 0.11); color: #f8fafc; font-weight: 600;
   }
 
-  /* Custom Toggle Switch */
+  /* Switch */
   .switch {
-    position: relative; display: inline-block; width: 34px; height: 19px;
+    position: relative; display: inline-block; width: 34px; height: 19px; flex-shrink: 0;
   }
   .switch input { opacity: 0; width: 0; height: 0; }
   .slider {
     position: absolute; cursor: pointer; inset: 0;
-    background: rgba(255, 255, 255, 0.16); border-radius: 19px;
-    transition: 200ms ease;
+    background: rgba(255, 255, 255, 0.14); border-radius: 99px;
+    transition: background 180ms ease;
   }
   .slider:before {
     position: absolute; content: ""; height: 13px; width: 13px;
-    left: 3px; bottom: 3px; background: white; border-radius: 50%;
-    transition: 200ms ease;
+    left: 3px; bottom: 3px; background: #ffffff; border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    transition: transform 180ms ease;
   }
   input:checked + .slider {
-    background: #00f0ff;
-    box-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+    background: var(--accent-color);
   }
   input:checked + .slider:before {
     transform: translateX(15px);
   }
 
-  /* Color Theme Swatches */
+  /* Accent Color Swatches */
   .color-swatches {
-    display: flex; gap: 8px; align-items: center;
+    display: flex; gap: 10px; align-items: center;
   }
   .color-swatch {
-    width: 22px; height: 22px; border-radius: 50%;
-    border: 2px solid transparent; cursor: pointer;
-    transition: transform 160ms ease;
+    width: 20px; height: 20px; border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.18); cursor: pointer;
+    transition: transform 140ms ease;
   }
-  .color-swatch:hover { transform: scale(1.15); }
-  .color-swatch.active { border-color: #ffffff; box-shadow: 0 0 10px var(--swatch-color); }
+  .color-swatch:hover { transform: scale(1.1); }
+  .color-swatch.active {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
 
   /* Settings Footer */
   .settings-footer {
-    display: flex; align-items: center; justify-content: space-between;
-    padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding-top: 10px; margin-top: 2px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
   }
   .btn-action {
-    padding: 6px 12px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
-    cursor: pointer; transition: all 160ms ease;
-    border: 1px solid transparent;
+    padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: all 140ms ease;
+    border: 1px solid transparent; font-family: inherit;
   }
   .btn-primary {
-    background: rgba(0, 240, 255, 0.22); border-color: rgba(0, 240, 255, 0.6);
-    color: #38bdf8;
+    background: var(--accent-color);
+    color: #090d16; font-weight: 600;
   }
   .btn-primary:hover {
-    background: rgba(0, 240, 255, 0.35); box-shadow: 0 0 12px rgba(0, 240, 255, 0.4);
+    filter: brightness(1.08);
   }
   .btn-secondary {
-    background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.12);
-    color: #94a3b8;
+    background: rgba(255, 255, 255, 0.055); border-color: rgba(255, 255, 255, 0.09);
+    color: #cbd5e1;
   }
   .btn-secondary:hover {
-    background: rgba(255, 255, 255, 0.12); color: #cbd5e1;
+    background: rgba(255, 255, 255, 0.10); color: #f8fafc;
   }
 
-  #settings-status-msg {
-    font-size: 10px; color: #10b981; font-weight: 500;
-    opacity: 0; transition: opacity 200ms ease;
+  .key-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10px; font-weight: 500; padding: 2px 7px; border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.08); color: #8b95a7;
+    background: rgba(255, 255, 255, 0.04);
   }
+  .key-badge::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%; background: #64748b;
+  }
+  .key-badge.ok {
+    color: #34d399; border-color: rgba(16, 185, 129, 0.3); background: rgba(16, 185, 129, 0.1);
+  }
+  .key-badge.ok::before { background: #10b981; }
+  .key-badge.missing {
+    color: #fbbf24; border-color: rgba(245, 158, 11, 0.25); background: rgba(245, 158, 11, 0.08);
+  }
+  .key-badge.missing::before { background: #f59e0b; }
+
+  .diag-list {
+    display: none; flex-direction: column;
+    margin-top: 8px;
+    background: rgba(0, 0, 0, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .diag-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; font-size: 11px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  }
+  .diag-row:last-child { border-bottom: none; }
+  .diag-key { color: #94a3b8; }
+  .diag-val { font-weight: 500; }
+
+  #settings-status-msg {
+    font-size: 11px; color: #34d399; font-weight: 500;
+    opacity: 0; transition: opacity 180ms ease;
+  }
+  #settings-status-msg.error { color: #f87171; }
   #settings-status-msg.show { opacity: 1; }
 </style>
 </head>
 <body class="mode-expanded">
   <div id="root">
+    <!-- 8-Direction Interactive Window Resize Handles -->
+    <div class="resize-handle resize-n"  onmousedown="jini.startResize(event, 'n')"  title="Resize top"></div>
+    <div class="resize-handle resize-s"  onmousedown="jini.startResize(event, 's')"  title="Resize bottom"></div>
+    <div class="resize-handle resize-w"  onmousedown="jini.startResize(event, 'w')"  title="Resize left"></div>
+    <div class="resize-handle resize-e"  onmousedown="jini.startResize(event, 'e')"  title="Resize right"></div>
+    <div class="resize-handle resize-nw" onmousedown="jini.startResize(event, 'nw')" title="Resize corner"></div>
+    <div class="resize-handle resize-ne" onmousedown="jini.startResize(event, 'ne')" title="Resize corner"></div>
+    <div class="resize-handle resize-sw" onmousedown="jini.startResize(event, 'sw')" title="Resize corner"></div>
+    <div class="resize-handle resize-se" id="resize-grip" onmousedown="jini.startResize(event, 'se')" title="Drag to resize window"></div>
+
     <!-- COMPACT MODE: Siri-style acoustic orb -->
-    <div id="orb-container" onclick="jini.onOrbClick()" title="Click to summon Jini">
+    <div id="orb-container" onmousedown="jini.startDrag(event)" onclick="jini.onOrbClick(event)" title="Click to summon Jini (Drag to move)">
       <div class="siri-orb">
         <span class="orb-lamp-icon">✨</span>
       </div>
     </div>
 
     <!-- EXPANDED MODE: Top Controls + 3D Genie Expressions -->
-    <div id="top-bar" class="pywebview-drag-region" onmousedown="jini.startDrag(event)">
+    <div id="top-bar" onmousedown="jini.startDrag(event)">
       <div class="status-badge">
         <div class="status-dot" id="status-dot"></div>
         <span id="status-text">জিনি প্রস্তুত</span>
       </div>
-      <div class="drag-handle pywebview-drag-range pywebview-drag-region" onmousedown="jini.startDrag(event)" title="Drag Jini">
+      <div class="drag-handle pywebview-drag-range pywebview-drag-region" title="Drag Jini">
         <div class="drag-dots"></div>
       </div>
-      <div class="action-buttons">
-        <button class="btn-icon" id="btn-robot" onclick="jini.toRobotMode()" title="রোবট পুতুল মোড (Floating Robot Mascot)">🤖</button>
-        <button class="btn-icon" id="btn-settings" onclick="jini.openSettings()" title="সেটিংস (Settings)">⚙️</button>
-        <button class="btn-icon" id="btn-mic" onclick="jini.onMicClick()" title="হুকুম করুন (Talk to Jini)">🎙️</button>
-        <button class="btn-icon" id="btn-size" onclick="jini.onToggleSize()" title="Toggle Size (Standard / Large)">⛶</button>
-        <button class="btn-icon" id="btn-min" onclick="jini.onMinClick()" title="Minimize to Taskbar">−</button>
+      <div class="action-buttons" onmousedown="event.stopPropagation()">
+        <button type="button" class="stop-pill" id="btn-emergency-stop" onmousedown="event.stopPropagation()" onclick="jini.emergencyStop()" title="Emergency Stop (Esc twice)">Stop</button>
+        <button type="button" class="mode-pill" id="btn-exec-mode" onmousedown="event.stopPropagation()" onclick="jini.cycleExecutionMode()" oncontextmenu="event.preventDefault(); jini.cycleExecutionMode('all')" title="Left-click: Toggle BG / Drive | Right-click: Cycle All Modes (BG / Drive / Guide / Dry-run)">BG</button>
+        <button type="button" class="btn-icon" id="btn-cmd-bar" onmousedown="event.stopPropagation()" onclick="jini.toggleCommandBar()" title="Command Bar (Ctrl+Space)">&#9000;</button>
+        <button type="button" class="btn-icon" id="btn-robot" onmousedown="event.stopPropagation()" onclick="jini.toRobotMode()" title="রোবট পুতুল মোড (Floating Robot Mascot)">🤖</button>
+        <button type="button" class="btn-icon" id="btn-settings" onmousedown="event.stopPropagation()" onclick="jini.openSettings()" title="সেটিংস (Settings)">⚙️</button>
+        <button type="button" class="btn-icon" id="btn-mic" onmousedown="event.stopPropagation()" onclick="jini.onMicClick()" title="হুকুম করুন (Talk to Jini)">🎙️</button>
+        <button type="button" class="btn-icon" id="btn-size" onmousedown="event.stopPropagation()" onclick="jini.onToggleSize()" title="Toggle Size (Standard / Large)">⛶</button>
+        <button type="button" class="btn-icon" id="btn-min" onmousedown="event.stopPropagation()" onclick="jini.onMinClick()" title="Minimize to Taskbar">−</button>
       </div>
     </div>
 
-    <div id="stage" onclick="jini.onStageClick()" title="Click to talk to Jini">
+    <div id="command-bar" role="search" aria-label="Quick Command Bar" onmousedown="event.stopPropagation()">
+      <input type="text" id="cmd-bar-input" placeholder="Type command (e.g. show numbers, open calc)..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();jini.submitCommandBar();}else if(event.key==='Escape'){event.preventDefault();jini.toggleCommandBar(false);}" />
+      <button type="button" id="btn-cmd-bar-send" onclick="jini.submitCommandBar()">Run</button>
+    </div>
+
+    <div id="stage" onmousedown="jini.startDrag(event)" onclick="jini.onStageClick(event)" title="Click to talk to Jini (Drag anywhere to move)">
       <div id="aura-summon" class="aura"></div>
       <div id="aura-listen"  class="aura"></div>
       <div id="aura-think"   class="aura"></div>
@@ -758,6 +1103,7 @@
 
     <!-- ROBOT MASCOT MODE: Standalone Floating Cyber Robot Companion -->
     <div id="robot-container" onmousedown="jini.startDrag(event)" oncontextmenu="jini.onRobotRightClick(event)" onclick="jini.onRobotClick(event)" ondblclick="jini.toGenieMode()" title="Cyber Robot Companion (Left-click to talk, Right-click to hide, Drag anywhere, Double-click to restore Genie)">
+      <canvas id="robot-canvas" aria-label="Jini 3D Robot"></canvas>
       <div class="robot-wrapper" id="robot-avatar">
         <svg viewBox="0 0 100 120" class="robot-svg">
           <defs>
@@ -831,6 +1177,19 @@
       </div>
     </div>
 
+    <!-- Local-Only Confirmation Banner -->
+    <div id="confirm-banner" role="dialog" aria-label="Action Confirmation" onmousedown="event.stopPropagation()">
+      <div class="confirm-title">
+        <span>Confirm Action</span>
+        <span id="confirm-countdown">30s</span>
+      </div>
+      <div class="confirm-summary" id="confirm-summary"></div>
+      <div class="confirm-actions">
+        <button type="button" class="confirm-btn cancel" id="btn-confirm-no" onclick="jini.answerConfirmation(false)">Cancel</button>
+        <button type="button" class="confirm-btn approve" id="btn-confirm-yes" onclick="jini.answerConfirmation(true)">Confirm</button>
+      </div>
+    </div>
+
     <!-- Subtitle HUD Card -->
     <div id="bubble">
       <div class="hud-header">
@@ -849,194 +1208,436 @@
       <div class="hud-body" id="bubble-text"></div>
     </div>
 
-    <!-- SETTINGS MODAL: Obsidian Glass Control Center -->
+    <!-- SETTINGS MODAL: Clean Desktop Preference Sheet -->
     <div id="settings-modal">
       <div class="settings-header">
         <div class="settings-title">
-          ⚙️ জিনি সেটিংস <span class="badge">V2.5</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+          <span>Settings</span>
+          <span class="badge">v2.5</span>
         </div>
-        <button class="btn-close" id="btn-close-settings" onclick="jini.closeSettings()" title="Close Settings">✕</button>
+        <button class="btn-close" id="btn-close-settings" onclick="jini.closeSettings()" title="Close Settings" aria-label="Close Settings">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
       </div>
 
       <div class="settings-tabs">
-        <button class="tab-btn active" id="tab-ai-btn" onclick="jini.switchTab('tab-ai')">🧠 এআই ও মডেল</button>
-        <button class="tab-btn" id="tab-voice-btn" onclick="jini.switchTab('tab-voice')">🎙️ কণ্ঠ ও অডিও</button>
-        <button class="tab-btn" id="tab-mascot-btn" onclick="jini.switchTab('tab-mascot')">🤖 পুতুল ও রূপ</button>
-        <button class="tab-btn" id="tab-system-btn" onclick="jini.switchTab('tab-system')">⚡ সিস্টেম</button>
-        <button class="tab-btn" id="tab-keys-btn" onclick="jini.switchTab('tab-keys')">🔑 কি ও টেস্ট</button>
+        <button class="tab-btn active" id="tab-ai-btn" onclick="jini.switchTab('tab-ai')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect>
+            <line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line>
+            <line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line>
+            <line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="14" x2="23" y2="14"></line>
+            <line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="14" x2="4" y2="14"></line>
+          </svg>
+          <span>AI</span>
+        </button>
+        <button class="tab-btn" id="tab-voice-btn" onclick="jini.switchTab('tab-voice')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line>
+          </svg>
+          <span>Voice</span>
+        </button>
+        <button class="tab-btn" id="tab-mascot-btn" onclick="jini.switchTab('tab-mascot')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="8" width="18" height="12" rx="3"></rect>
+            <path d="M12 2v6"></path><circle cx="12" cy="2" r="1"></circle>
+            <circle cx="9" cy="14" r="1.2"></circle><circle cx="15" cy="14" r="1.2"></circle>
+          </svg>
+          <span>Mascot</span>
+        </button>
+        <button class="tab-btn" id="tab-system-btn" onclick="jini.switchTab('tab-system')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.03 1.43 1.13H21a2 2 0 1 1 0 4h-.09c-.64.1-1.17.53-1.51 1.13Z"></path>
+          </svg>
+          <span>System</span>
+        </button>
+        <button class="tab-btn" id="tab-keys-btn" onclick="jini.switchTab('tab-keys')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="7.5" cy="15.5" r="5.5"></circle>
+            <path d="m21 2-9.6 9.6"></path><path d="m15.5 7.5 3 3L22 7l-3-3"></path>
+          </svg>
+          <span>Keys</span>
+        </button>
       </div>
 
       <div class="settings-content">
         <!-- TAB 1: AI & Brain -->
         <div class="tab-pane active" id="tab-ai">
-          <div class="form-group">
-            <label class="form-label">অ্যাক্টিভ এআই মডেল (AI Model)</label>
-            <select class="form-select" id="cfg-model">
-              <option value="groq:llama-3.3-70b-versatile">Groq Llama 3.3 70B (প্রাইমারি - আল্ট্রা ফাস্ট)</option>
-              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (দ্রুত ও নিখুঁত)</option>
-              <option value="gemini-3.5-flash">Gemini 3.5 Flash (শক্তিশালী)</option>
-              <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (গভীর চিন্তা)</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <div class="form-group-row">
-              <label class="form-label">ক্রিয়েটিভিটি / Temperature (<span id="temp-val">0.7</span>)</label>
+          <div class="settings-section">
+            <div class="section-title">Skydive Desktop Control</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="form-group-row">
+                  <label class="form-label" for="btn-skydive-preset">Skydive Live Control</label>
+                  <span class="key-badge missing" id="skydive-status-badge">Background / Modular</span>
+                </div>
+                <span class="form-desc" id="skydive-disclosure">Streams HUD-excluded desktop frames &amp; audio to your chosen model; mouse moves stop immediately on double-Esc or touching the mouse.</span>
+                <button type="button" class="btn-action btn-primary" id="btn-skydive-preset" onclick="jini.toggleSkydivePreset()" style="width:100%;">
+                  Enable Skydive Mode
+                </button>
+                <span class="form-desc" id="skydive-readiness-note">Background mode executes commands without taking over your cursor.</span>
+              </div>
+              <div class="settings-row">
+                <label class="form-label" for="cfg-exec-mode">Desktop Control Mode</label>
+                <select class="form-select" id="cfg-exec-mode">
+                  <option value="background">Background (Instant Direct / Zero Cursor Hijack)</option>
+                  <option value="drive">Drive (Skydive Physical Mouse &amp; Keyboard)</option>
+                  <option value="guide">Guide (Read-Only Highlights)</option>
+                  <option value="dry-run">Dry-Run (Simulate Without Acting)</option>
+                </select>
+              </div>
+              <div class="settings-row-inline">
+                <div>
+                  <div class="form-label">Allow Drive Mouse Control</div>
+                  <div class="form-desc">Required before Jini can move or click your cursor</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cfg-drive-consent" onchange="if(!this.checked){var m=document.getElementById('cfg-exec-mode');if(m && m.value==='drive') m.value='background';}">
+                  <span class="slider"></span>
+                </label>
+              </div>
             </div>
-            <input type="range" class="form-range" id="cfg-temp" min="0" max="1" step="0.05" value="0.7" oninput="document.getElementById('temp-val').textContent = this.value">
-            <span class="form-desc">কম মান সঠিক উত্তর দেয়, বেশি মান রসিকতা ও ক্রিয়েটিভ উত্তর বাড়ায়।</span>
           </div>
-          <div class="form-group">
-            <label class="form-label">জিনির পার্সোনালিটি স্টাইল</label>
-            <select class="form-select" id="cfg-style">
-              <option value="genie">চেরাগের জিন্নি ("হুকুম করুন আকা!")</option>
-              <option value="professional">প্রফেশনাল বাংলা অ্যাসিস্ট্যান্ট</option>
-              <option value="tech">স্মার্ট টেক বয় (Banglish Dev)</option>
-            </select>
+
+          <div class="settings-section">
+            <div class="section-title">Model &amp; Reasoning</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label" for="cfg-model">Active AI Model</label>
+                <select class="form-select" id="cfg-model">
+                  <option value="groq:llama-3.3-70b-versatile">Groq · Llama 3.3 70B (Balanced)</option>
+                  <option value="groq:llama-3.1-8b-instant">Groq · Llama 3.1 8B (Instant)</option>
+                  <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Fast)</option>
+                  <option value="gemini-3.5-flash">Gemini 3.5 Flash (Standard)</option>
+                  <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (Deep Reasoning)</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <div class="form-group-row">
+                  <label class="form-label" for="cfg-temp">Creativity (Temperature)</label>
+                  <span class="val-pill" id="temp-val">0.70</span>
+                </div>
+                <input type="range" class="form-range" id="cfg-temp" min="0" max="1" step="0.05" value="0.7" oninput="jini._onTempInput(this)">
+                <span class="form-desc">Lower values stay focused and factual; higher values increase variety.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="section-title">Persona</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label" for="cfg-style">Response Style</label>
+                <select class="form-select" id="cfg-style">
+                  <option value="genie">Genie Persona (Warm &amp; Expressive)</option>
+                  <option value="professional">Professional Assistant (Concise)</option>
+                  <option value="tech">Developer Mode (Technical &amp; Direct)</option>
+                </select>
+                <span class="form-desc">Shapes tone, vocabulary, and conversational framing.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="section-title">Visual Grounding (Cursor Targeting)</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label" for="cfg-grounder-backend">Pointer Grounder</label>
+                <select class="form-select" id="cfg-grounder-backend">
+                  <option value="auto">Auto (Dexter Local -> Gemini -> OpenAI/OpenRouter)</option>
+                  <option value="dexter">Local Grounder (Dexter / HTTP Endpoint)</option>
+                  <option value="gemini-flash-point">Gemini Flash Visual Pointing</option>
+                  <option value="openai-grounding">OpenAI / OpenRouter Vision</option>
+                  <option value="none">UIA / Accessibility Only (No VLM Pointing)</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <label class="form-label" for="cfg-grounder-url">Local Grounder URL (Optional)</label>
+                <input type="text" class="form-input mono-input" id="cfg-grounder-url" placeholder="http://127.0.0.1:8080/v1/chat/completions">
+              </div>
+              <div class="settings-row">
+                <label class="form-label" for="cfg-grounder-model">Grounder Model</label>
+                <input type="text" class="form-input mono-input" id="cfg-grounder-model" value="gemini-3.5-flash" placeholder="gemini-3.5-flash">
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- TAB 2: Voice & Audio -->
         <div class="tab-pane" id="tab-voice">
-          <div class="form-group">
-            <label class="form-label">জিনির গলার স্বর (TTS Voice)</label>
-            <select class="form-select" id="cfg-voice">
-              <option value="bn-BD-PradeepNeural">Pradeep (পুরুষ - প্রমিত বাংলা)</option>
-              <option value="bn-BD-NabanitaNeural">Nabanita (নারী - মিষ্টি বাংলা)</option>
-              <option value="bn-IN-BashkarNeural">Bashkar (পুরুষ - ভারতীয় বাংলা)</option>
-              <option value="bn-IN-TanishaaNeural">Tanishaa (নারী - ভারতীয় বাংলা)</option>
-              <option value="en-US-JennyNeural">Jenny (English Female)</option>
-              <option value="en-US-GuyNeural">Guy (English Male)</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <div class="form-group-row">
-              <label class="form-label">কথা বলার গতি (Rate)</label>
-              <span class="form-label" id="rate-val">+4%</span>
+          <div class="settings-section">
+            <div class="section-title">Live Voice &amp; Vision Pipeline</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label" for="cfg-voice-pipeline">Voice Pipeline</label>
+                <select class="form-select" id="cfg-voice-pipeline">
+                  <option value="modular">Modular (Fast STT + Instant Tools + Edge TTS)</option>
+                  <option value="live">Gemini Live (Full-Duplex 24 kHz Voice + 1 fps Vision)</option>
+                  <option value="legacy">Legacy Turn Loop</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <label class="form-label" for="cfg-live-model">Live Session Model</label>
+                <input type="text" class="form-input mono-input" id="cfg-live-model" value="gemini-2.5-flash-native-audio-preview-09-2025" placeholder="gemini-2.5-flash-native-audio-preview-09-2025">
+              </div>
+              <div class="settings-row">
+                <div class="form-group-row">
+                  <label class="form-label" for="cfg-live-fps">Live Screen Frame Rate</label>
+                  <span class="val-pill" id="live-fps-val">1.0 fps</span>
+                </div>
+                <input type="range" class="form-range" id="cfg-live-fps" min="0.5" max="3" step="0.5" value="1" oninput="jini._onLiveFpsInput(this)">
+              </div>
+              <div class="settings-row-inline">
+                <div>
+                  <div class="form-label">Double-Tap Space Live Toggle</div>
+                  <div class="form-desc">Quickly tap Space twice to start or stop Live mode; single tap mutes while active.</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cfg-double-space">
+                  <span class="slider"></span>
+                </label>
+              </div>
             </div>
-            <input type="range" class="form-range" id="cfg-rate" min="-25" max="40" step="2" value="4" oninput="document.getElementById('rate-val').textContent = (this.value >= 0 ? '+' : '') + this.value + '%'">
           </div>
-          <div class="form-group">
-            <label class="form-label">মাইক্রোফোন ইনপুট (Microphone)</label>
-            <select class="form-select" id="cfg-mic">
-              <option value="default">Default System Microphone</option>
-            </select>
+
+          <div class="settings-section">
+            <div class="section-title">Speech Synthesis (TTS)</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label" for="cfg-voice">Voice Profile</label>
+                <select class="form-select" id="cfg-voice">
+                  <option value="bn-BD-PradeepNeural">Pradeep · Bangla (Male, BD)</option>
+                  <option value="bn-BD-NabanitaNeural">Nabanita · Bangla (Female, BD)</option>
+                  <option value="bn-IN-BashkarNeural">Bashkar · Bangla (Male, IN)</option>
+                  <option value="bn-IN-TanishaaNeural">Tanishaa · Bangla (Female, IN)</option>
+                  <option value="en-US-JennyNeural">Jenny · English (Female, US)</option>
+                  <option value="en-US-GuyNeural">Guy · English (Male, US)</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <div class="form-group-row">
+                  <label class="form-label" for="cfg-rate">Speaking Rate</label>
+                  <span class="val-pill" id="rate-val">+4%</span>
+                </div>
+                <input type="range" class="form-range" id="cfg-rate" min="-25" max="40" step="1" value="4" oninput="jini._onRateInput(this)">
+              </div>
+            </div>
           </div>
-          <div class="form-group">
-            <label class="form-label">ভয়েস রিকগনিশন ইঞ্জিন (STT Engine)</label>
-            <select class="form-select" id="cfg-stt">
-              <option value="auto">Auto (Groq Whisper Turbo -> Google Speech)</option>
-              <option value="groq">Groq Whisper Turbo (তড়িৎগতি)</option>
-              <option value="google">Google Web Speech (ফ্রি ও নিশ্চিত)</option>
-            </select>
+
+          <div class="settings-section">
+            <div class="section-title">Voice Input (STT)</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label" for="cfg-mic">Microphone Input</label>
+                <select class="form-select" id="cfg-mic">
+                  <option value="default">Default System Microphone</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <label class="form-label" for="cfg-stt">Recognition Engine</label>
+                <select class="form-select" id="cfg-stt">
+                  <option value="auto">Auto (Groq Whisper with Google fallback)</option>
+                  <option value="groq">Groq Whisper Turbo (Fastest)</option>
+                  <option value="google">Google Web Speech (Standard)</option>
+                  <option value="gemini">Gemini Multimodal Audio</option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- TAB 3: Mascot & Visuals -->
         <div class="tab-pane" id="tab-mascot">
-          <div class="form-group">
-            <label class="form-label">ডিফল্ট অবতার (Default Avatar)</label>
-            <select class="form-select" id="cfg-avatar" onchange="jini.onAvatarSelectChange(this.value)">
-              <option value="genie">3D Genie (পূর্ণ চেরাগের জ্বীন)</option>
-              <option value="robot">Cyber Robot (ছোট ভাসমান রোবট পুতুল)</option>
-              <option value="orb">Acoustic Siri Orb (কমপ্যাক্ট গোলক)</option>
-            </select>
-          </div>
-          <div class="form-group-row">
-            <div>
-              <div class="form-label">রোবটের চোখের পলক (Eye Blinking)</div>
-              <div class="form-desc">প্রতি ৩.৫ সেকেন্ডে জীবন্ত চোখের পলক ফেলবে</div>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="cfg-robot-blink" checked>
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="form-group-row">
-            <div>
-              <div class="form-label">রোবটের ভাসমান অ্যানিমেশন (Hover Float)</div>
-              <div class="form-desc">স্ক্রিনের ওপরে ধীরে ধীরে ভাসতে থাকবে</div>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="cfg-robot-hover" checked>
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="form-group">
-            <label class="form-label">উইন্ডো গ্লো কালার থিম (Accent Glow)</label>
-            <div class="color-swatches">
-              <div class="color-swatch active" style="background:#00f0ff; --swatch-color:#00f0ff;" onclick="jini.setAccentTheme('#00f0ff', this)" title="Cyan Cyber"></div>
-              <div class="color-swatch" style="background:#a855f7; --swatch-color:#a855f7;" onclick="jini.setAccentTheme('#a855f7', this)" title="Royal Violet"></div>
-              <div class="color-swatch" style="background:#10b981; --swatch-color:#10b981;" onclick="jini.setAccentTheme('#10b981', this)" title="Emerald"></div>
-              <div class="color-swatch" style="background:#f59e0b; --swatch-color:#f59e0b;" onclick="jini.setAccentTheme('#f59e0b', this)" title="Solar Gold"></div>
-              <div class="color-swatch" style="background:#ec4899; --swatch-color:#ec4899;" onclick="jini.setAccentTheme('#ec4899', this)" title="Neon Pink"></div>
+          <div class="settings-section">
+            <div class="section-title">Desktop Presence</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label" for="cfg-avatar">Default Avatar</label>
+                <select class="form-select" id="cfg-avatar">
+                  <option value="genie">3D Genie Stage</option>
+                  <option value="robot">Floating Robot Mascot</option>
+                  <option value="orb">Compact Acoustic Orb</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <div class="form-group-row">
+                  <label class="form-label" for="cfg-robot-scale">Robot Size</label>
+                  <span class="val-pill" id="robot-scale-val">1.00x · 220×260 px</span>
+                </div>
+                <input type="range" class="form-range" id="cfg-robot-scale" min="0.65" max="2.00" step="0.05" value="1.0" oninput="jini.setRobotScale(this.value)">
+                <div class="preset-group" id="robot-scale-presets">
+                  <button type="button" class="preset-btn" data-scale="0.75" onclick="jini.setRobotScale(0.75, this)">Compact</button>
+                  <button type="button" class="preset-btn active" data-scale="1.00" onclick="jini.setRobotScale(1.0, this)">Default</button>
+                  <button type="button" class="preset-btn" data-scale="1.35" onclick="jini.setRobotScale(1.35, this)">Large</button>
+                  <button type="button" class="preset-btn" data-scale="1.70" onclick="jini.setRobotScale(1.7, this)">XL</button>
+                </div>
+                <span class="form-desc">Resizes the floating desktop robot window immediately on save.</span>
+              </div>
             </div>
           </div>
-          <div class="form-group-row">
-            <div>
-              <div class="form-label">সর্বদা ওপরে রাখুন (Always On Top)</div>
-              <div class="form-desc">অন্য উইন্ডো খুললেও জিনি সামনে দৃশ্যমান থাকবে</div>
+
+          <div class="settings-section">
+            <div class="section-title">Motion &amp; Rendering</div>
+            <div class="settings-card">
+              <div class="settings-row-inline">
+                <div>
+                  <div class="form-label">3D Three.js Renderer</div>
+                  <div class="form-desc">Use WebGL 3D mascot instead of 2D vector</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cfg-robot-3d" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="settings-row-inline">
+                <div>
+                  <div class="form-label">Eye Blinking</div>
+                  <div class="form-desc">Natural periodic eye blink animation</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cfg-robot-blink" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="settings-row-inline">
+                <div>
+                  <div class="form-label">Hover Levitation</div>
+                  <div class="form-desc">Gentle vertical floating motion on screen</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cfg-robot-hover" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
             </div>
-            <label class="switch">
-              <input type="checkbox" id="cfg-ontop" checked>
-              <span class="slider"></span>
-            </label>
+          </div>
+
+          <div class="settings-section">
+            <div class="section-title">Window &amp; Accent</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label">Accent Color</label>
+                <div class="color-swatches">
+                  <div class="color-swatch active" data-color="#00f0ff" style="background:#00f0ff; --swatch-color:#00f0ff;" onclick="jini.setAccentTheme('#00f0ff', this)" title="Sky Cyan"></div>
+                  <div class="color-swatch" data-color="#a855f7" style="background:#a855f7; --swatch-color:#a855f7;" onclick="jini.setAccentTheme('#a855f7', this)" title="Violet"></div>
+                  <div class="color-swatch" data-color="#10b981" style="background:#10b981; --swatch-color:#10b981;" onclick="jini.setAccentTheme('#10b981', this)" title="Emerald"></div>
+                  <div class="color-swatch" data-color="#f59e0b" style="background:#f59e0b; --swatch-color:#f59e0b;" onclick="jini.setAccentTheme('#f59e0b', this)" title="Amber"></div>
+                  <div class="color-swatch" data-color="#ec4899" style="background:#ec4899; --swatch-color:#ec4899;" onclick="jini.setAccentTheme('#ec4899', this)" title="Rose"></div>
+                </div>
+              </div>
+              <div class="settings-row-inline">
+                <div>
+                  <div class="form-label">Always On Top</div>
+                  <div class="form-desc">Keep Jini visible above other windows</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cfg-ontop" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- TAB 4: System & Memory -->
         <div class="tab-pane" id="tab-system">
-          <div class="form-group">
-            <label class="form-label">গ্লোবাল হটকি (Summon Hotkey)</label>
-            <input type="text" class="form-input" id="cfg-hotkey" value="ctrl+alt+j">
-            <span class="form-desc">যেকোনো উইন্ডো বা গেম থেকে জিনি ডাকার শর্টকাট।</span>
-          </div>
-          <div class="form-group-row">
-            <div>
-              <div class="form-label">সাউন্ড এফেক্টস (Sound Effects)</div>
-              <div class="form-desc">ডাকলে ও কাজ শেষ হলে চিম সাউন্ড হবে</div>
+          <div class="settings-section">
+            <div class="section-title">Global Shortcut</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="form-label" for="cfg-hotkey">Summon Hotkey</label>
+                <input type="text" class="form-input mono-input" id="cfg-hotkey" value="ctrl+alt+j" placeholder="ctrl+alt+j">
+                <span class="form-desc">Keyboard shortcut to summon or toggle Jini from any window.</span>
+              </div>
             </div>
-            <label class="switch">
-              <input type="checkbox" id="cfg-sound" checked>
-              <span class="slider"></span>
-            </label>
           </div>
-          <div class="form-group-row">
-            <div>
-              <div class="form-label">দীর্ঘমেয়াদী স্মৃতি (User Memory)</div>
-              <div class="form-desc">আপনার পছন্দ ও অভ্যাস মনে রাখবে</div>
+
+          <div class="settings-section">
+            <div class="section-title">Feedback &amp; Memory</div>
+            <div class="settings-card">
+              <div class="settings-row-inline">
+                <div>
+                  <div class="form-label">Sound Effects</div>
+                  <div class="form-desc">Play subtle audio chimes when listening completes</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cfg-sound" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="settings-row-inline">
+                <div>
+                  <div class="form-label">Long-Term Memory</div>
+                  <div class="form-desc">Remember facts and preferences across sessions</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cfg-memory" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
             </div>
-            <label class="switch">
-              <input type="checkbox" id="cfg-memory" checked>
-              <span class="slider"></span>
-            </label>
           </div>
         </div>
 
         <!-- TAB 5: Keys & Diagnostics -->
         <div class="tab-pane" id="tab-keys">
-          <div class="form-group">
-            <label class="form-label">Gemini API Key</label>
-            <input type="password" class="form-input" id="cfg-gemini-key" placeholder="AIzaSy...">
+          <div class="settings-section">
+            <div class="section-title">API Credentials</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="form-group-row">
+                  <label class="form-label" for="cfg-gemini-key">Gemini API Key</label>
+                  <span class="key-badge" id="badge-key-gemini">Checking...</span>
+                </div>
+                <input type="password" class="form-input mono-input" id="cfg-gemini-key" placeholder="Enter new key to update (AIzaSy...)">
+              </div>
+              <div class="settings-row">
+                <div class="form-group-row">
+                  <label class="form-label" for="cfg-groq-key">Groq API Key</label>
+                  <span class="key-badge" id="badge-key-groq">Checking...</span>
+                </div>
+                <input type="password" class="form-input mono-input" id="cfg-groq-key" placeholder="Enter new key to update (gsk_...)">
+              </div>
+              <div class="settings-row">
+                <div class="form-group-row">
+                  <label class="form-label" for="cfg-openrouter-key">OpenRouter API Key</label>
+                  <span class="key-badge" id="badge-key-openrouter">Checking...</span>
+                </div>
+                <input type="password" class="form-input mono-input" id="cfg-openrouter-key" placeholder="Optional key (sk-or-v1-...)">
+              </div>
+            </div>
           </div>
-          <div class="form-group">
-            <label class="form-label">Groq API Key</label>
-            <input type="password" class="form-input" id="cfg-groq-key" placeholder="gsk_...">
-          </div>
-          <div class="form-group" style="margin-top: 4px;">
-            <button class="btn-action btn-secondary" id="btn-run-diag" onclick="jini.runDiagnostics()" style="width:100%; padding:8px;">
-              🔍 দ্রুত ডায়াগনস্টিক টেস্ট চালান (Test Mic & AI)
-            </button>
-            <div id="diag-results" style="font-size:11px; margin-top:6px; display:none; gap:6px; flex-direction:column;">
+
+          <div class="settings-section">
+            <div class="section-title">System Verification</div>
+            <div class="settings-card">
+              <div class="settings-row">
+                <button class="btn-action btn-secondary" id="btn-run-diag" onclick="jini.runDiagnostics()" style="width:100%;">
+                  Run Diagnostics (Mic &amp; APIs)
+                </button>
+                <div id="diag-results" class="diag-list"></div>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
       <div class="settings-footer">
-        <span id="settings-status-msg">✓ সংরক্ষিত হয়েছে!</span>
-        <div style="display:flex; gap:6px;">
-          <button class="btn-action btn-secondary" onclick="jini.closeSettings()">বাতিল</button>
-          <button class="btn-action btn-primary" id="btn-save-settings" onclick="jini.saveSettings()">সংরক্ষণ করুন</button>
+        <span id="settings-status-msg">Changes saved</span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-action btn-secondary" onclick="jini.closeSettings()">Cancel</button>
+          <button class="btn-action btn-primary" id="btn-save-settings" onclick="jini.saveSettings()">Save Changes</button>
         </div>
       </div>
     </div>
@@ -1047,11 +1648,11 @@
 const STATE_IDS   = { summon:"v-summon", idle:"v-idle", listening:"v-listening",
                       thinking:"v-thinking", talking:"v-talking", dismiss:"v-dismiss" };
 const AURAS       = { summon:"aura-summon", listening:"aura-listen",
-                      thinking:"aura-think", talking:"aura-talk" };
+                      thinking:"aura-think", working:"aura-think", talking:"aura-talk" };
 const STATUS_TEXT = { summon:"উপস্থিত হচ্ছি...", idle:"জিনি প্রস্তুত", listening:"শুনছি...",
-                      thinking:"ভাবছি...", talking:"বলছি...", dismiss:"বিদায়..." };
+                      thinking:"ভাবছি...", working:"কাজ করছি...", talking:"বলছি...", dismiss:"বিদায়..." };
 const STATUS_COLOR= { summon:"#38bdf8", idle:"#10b981", listening:"#60a5fa",
-                      thinking:"#a855f7", talking:"#06b6d4", dismiss:"#f59e0b" };
+                      thinking:"#a855f7", working:"#818cf8", talking:"#06b6d4", dismiss:"#f59e0b" };
 const FADE_MS     = 250;
 const root        = document.getElementById("root");
 const bubble      = document.getElementById("bubble");
@@ -1128,28 +1729,446 @@ function fadeOut(name) {
   }, FADE_MS);
 }
 
+let currentRobotState = "idle";
+let robotSpeechTimer = null;
+let currentVisualPrefs = {
+  renderer: "3d",
+  blinking: true,
+  hover: true,
+  accentColor: "#00f0ff",
+};
+
+const robot3dManager = (() => {
+  let instance = null;
+  let loadPromise = null;
+  let initPromise = null;
+  let cursorTimer = null;
+  let maskQueueBusy = false;
+  let failed = false;
+  let streamConfig = null;
+  let speechText = "";
+  let fallbackCanvas = null;
+  let fallbackTimer = 0;
+  let fallbackGen = 0;
+  let fallbackInFlight = false;
+  let cursorState = { nx: 0, ny: 0, hovered: false };
+  let dragState = { active: false, vx: 0, vy: 0 };
+
+  function loadBundle() {
+    if (window.JiniRobot3D && typeof window.JiniRobot3D.init === "function") {
+      return Promise.resolve(window.JiniRobot3D);
+    }
+    if (loadPromise) return loadPromise;
+    loadPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "assets/robot/robot3d.bundle.js";
+      s.async = false;
+      s.onload = () => {
+        if (window.JiniRobot3D && typeof window.JiniRobot3D.init === "function") {
+          resolve(window.JiniRobot3D);
+        } else {
+          reject(new Error("JiniRobot3D global missing after load"));
+        }
+      };
+      s.onerror = () => reject(new Error("Failed to load robot3d.bundle.js"));
+      document.head.appendChild(s);
+    });
+    return loadPromise;
+  }
+
+  function pushMask(rects, gw, gh) {
+    if (streamConfig || maskQueueBusy) return;
+    if (currentMode !== "robot") return;
+    try {
+      const api = window.pywebview && window.pywebview.api;
+      if (!api || typeof api.set_robot_region !== "function") return;
+      maskQueueBusy = true;
+      Promise.resolve(api.set_robot_region(rects, gw, gh))
+        .catch(() => {})
+        .finally(() => { maskQueueBusy = false; });
+    } catch(e) {
+      maskQueueBusy = false;
+    }
+  }
+
+  function stop2dStream() {
+    fallbackGen += 1;
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = 0;
+    }
+    fallbackInFlight = false;
+  }
+
+  function start2dStream(cfg) {
+    if (!cfg || !cfg.url || !cfg.token) return;
+    stop2dStream();
+    const myGen = fallbackGen;
+    if (!fallbackCanvas) {
+      fallbackCanvas = document.createElement("canvas");
+    }
+    fallbackCanvas.width = cfg.pw;
+    fallbackCanvas.height = cfg.ph;
+    const ctx = fallbackCanvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+
+    const tick = () => {
+      if (myGen !== fallbackGen || !streamConfig || currentMode !== "robot" || (instance && !failed && currentVisualPrefs.renderer !== "svg")) {
+        fallbackTimer = 0;
+        return;
+      }
+      const w = cfg.pw;
+      const h = cfg.ph;
+      const t = performance.now() / 1000;
+      ctx.clearRect(0, 0, w, h);
+
+      const scale = Math.min(w / 220, h / 260);
+      const cx = w * 0.5;
+      const cy = h * 0.44 + (currentVisualPrefs.hover ? Math.sin(t * 2.2) * 5 * scale : 0);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+
+      // Soft radial grounding shadow (scaled circle avoids vertical clipping)
+      ctx.save();
+      ctx.translate(0, 74);
+      ctx.scale(1, 0.32);
+      const shGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 38);
+      shGrad.addColorStop(0, "rgba(10, 14, 34, 0.34)");
+      shGrad.addColorStop(0.55, "rgba(10, 14, 34, 0.12)");
+      shGrad.addColorStop(1, "rgba(10, 14, 34, 0)");
+      ctx.fillStyle = shGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Suit torso
+      const accent = currentVisualPrefs.accentColor || "#2f80ff";
+      ctx.fillStyle = "#3b30a6";
+      ctx.beginPath();
+      ctx.roundRect(-22, 12, 44, 42, 18);
+      ctx.fill();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(0, 28, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Boots
+      ctx.fillStyle = "#e4e0ff";
+      ctx.beginPath();
+      ctx.ellipse(-11, 59, 11, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(11, 59, 11, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ear cups
+      ctx.fillStyle = "#e4e0ff";
+      ctx.beginPath();
+      ctx.roundRect(-52, -32, 14, 28, 7);
+      ctx.roundRect(38, -32, 14, 28, 7);
+      ctx.fill();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(-47, -18, 5, 0, Math.PI * 2);
+      ctx.arc(47, -18, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ceramic helmet + dark visor
+      ctx.fillStyle = "#eceaff";
+      ctx.beginPath();
+      ctx.ellipse(0, -18, 46, 39, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#090a1c";
+      ctx.beginPath();
+      ctx.roundRect(-34, -39, 68, 42, 18);
+      ctx.fill();
+
+      // Blinking violet eyes
+      const blinkWave = currentVisualPrefs.blinking && (t % 3.6) > 3.45 ? 0.14 : 1;
+      const ex = cursorState.nx * 5;
+      const ey = cursorState.ny * 4;
+      ctx.fillStyle = "#b06cff";
+      ctx.beginPath();
+      ctx.ellipse(-14 + ex, -19 + ey, 5.5, 10.5 * blinkWave, 0, 0, Math.PI * 2);
+      ctx.ellipse(14 + ex, -19 + ey, 5.5, 10.5 * blinkWave, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e9d2ff";
+      ctx.beginPath();
+      ctx.ellipse(-14 + ex, -19 + ey, 2.8, 6 * blinkWave, 0, 0, Math.PI * 2);
+      ctx.ellipse(14 + ex, -19 + ey, 2.8, 6 * blinkWave, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Speech capsule
+      if (speechText) {
+        const txt = speechText.length > 38 ? speechText.slice(0, 35) + "..." : speechText;
+        ctx.font = '600 13px "Nirmala UI", "Noto Sans Bengali", sans-serif';
+        const pwPill = Math.max(90, Math.min(200, ctx.measureText(txt).width + 24));
+        ctx.fillStyle = "rgba(12, 16, 36, 0.90)";
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-pwPill * 0.5, 86, pwPill, 28, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#eef4ff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, 0, 100, pwPill - 16);
+      }
+      ctx.restore();
+
+      if (!fallbackInFlight) {
+        const rgba = ctx.getImageData(0, 0, w, h).data;
+        fallbackInFlight = true;
+        fetch(cfg.url, {
+          method: "POST",
+          headers: {
+            "X-Jini-Token": cfg.token,
+            "X-Frame-W": String(w),
+            "X-Frame-H": String(h),
+            "X-Bottom-Up": "0",
+            "X-Premultiplied": "0",
+          },
+          body: rgba,
+        })
+          .catch(() => {})
+          .finally(() => {
+            if (myGen === fallbackGen) fallbackInFlight = false;
+          });
+      }
+      if (myGen === fallbackGen) {
+        fallbackTimer = setTimeout(tick, 42);
+      }
+    };
+    tick();
+  }
+
+  function startCursorPolling() {
+    if (cursorTimer) return;
+    cursorTimer = setInterval(() => {
+      if (currentMode !== "robot" || (!instance && !streamConfig)) return;
+      if (!streamConfig && document.hidden) return;
+      try {
+        const api = window.pywebview && window.pywebview.api;
+        if (api && typeof api.get_cursor_pos_normalized === "function") {
+          Promise.resolve(api.get_cursor_pos_normalized()).then((res) => {
+            if (res && currentMode === "robot") {
+              cursorState.nx = res.nx || 0;
+              cursorState.ny = res.ny || 0;
+              cursorState.hovered = Boolean(res.inside);
+              if (instance) {
+                instance.setCursor(cursorState.nx, cursorState.ny, true);
+                instance.setHovered(cursorState.hovered);
+              }
+            }
+          }).catch(() => {});
+        }
+      } catch(e) {}
+    }, 110);
+  }
+
+  function stopCursorPolling() {
+    if (cursorTimer) {
+      clearInterval(cursorTimer);
+      cursorTimer = null;
+    }
+  }
+
+  function attachDomEvents() {
+    const box = document.getElementById("robot-container");
+    if (!box || box._robot3dBound) return;
+    box._robot3dBound = true;
+    box.addEventListener("mouseenter", () => { if (instance) instance.setHovered(true); });
+    box.addEventListener("mouseleave", () => { if (instance) instance.setHovered(false); });
+    box.addEventListener("mousemove", (ev) => {
+      if (!instance || currentMode !== "robot") return;
+      const r = box.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      const nx = ((ev.clientX - r.left) / r.width) * 2 - 1;
+      const ny = ((ev.clientY - r.top) / r.height) * 2 - 1;
+      instance.setCursor(nx, ny, true);
+      instance.setHovered(true);
+    });
+  }
+
+  function syncActiveInstance() {
+    if (!instance || currentMode !== "robot" || currentVisualPrefs.renderer === "svg" || failed) return;
+    stop2dStream();
+    document.body.classList.add("robot-3d-active");
+    instance.setActive(true);
+    instance.resize();
+    instance.setState(currentRobotState);
+    instance.setSpeechText(speechText);
+    instance.setTheme(currentVisualPrefs);
+    instance.setHovered(cursorState.hovered);
+    instance.setCursor(cursorState.nx, cursorState.ny, true);
+    instance.setDragging(dragState.active, dragState.vx, dragState.vy);
+    if (streamConfig) {
+      instance.startFrameStream(streamConfig.url, streamConfig.token, streamConfig.pw, streamConfig.ph);
+    } else {
+      instance.stopFrameStream();
+    }
+    startCursorPolling();
+  }
+
+  function activate() {
+    attachDomEvents();
+    if (currentVisualPrefs.renderer === "svg" || failed) {
+      document.body.classList.remove("robot-3d-active");
+      if (instance) {
+        instance.stopFrameStream();
+        instance.setActive(false);
+      }
+      if (streamConfig && currentMode === "robot") {
+        start2dStream(streamConfig);
+        startCursorPolling();
+      } else {
+        stop2dStream();
+        stopCursorPolling();
+      }
+      return;
+    }
+    if (instance) {
+      syncActiveInstance();
+      return;
+    }
+    if (initPromise) {
+      return;
+    }
+    initPromise = loadBundle().then((api) => {
+      if (currentMode !== "robot" || currentVisualPrefs.renderer === "svg" || failed) {
+        if (streamConfig && currentMode === "robot") start2dStream(streamConfig);
+        return;
+      }
+      if (instance) {
+        syncActiveInstance();
+        return;
+      }
+      const canvas = document.getElementById("robot-canvas");
+      const capsule = document.getElementById("robot-speech-capsule");
+      if (!canvas) return;
+      document.body.classList.add("robot-3d-active");
+      instance = api.init(canvas, {
+        accentColor: currentVisualPrefs.accentColor,
+        blinking: currentVisualPrefs.blinking,
+        hover: currentVisualPrefs.hover,
+        capsuleElement: capsule,
+        onMaskUpdate: pushMask,
+        onFallback: (err) => {
+          console.warn("[jini] 3D robot fallback to 2D canvas:", err);
+          failed = true;
+          document.body.classList.remove("robot-3d-active");
+          if (streamConfig && currentMode === "robot") start2dStream(streamConfig);
+        },
+      });
+      if (!instance) {
+        failed = true;
+        document.body.classList.remove("robot-3d-active");
+        if (streamConfig && currentMode === "robot") start2dStream(streamConfig);
+        return;
+      }
+      syncActiveInstance();
+    }).catch((err) => {
+      console.warn("[jini] robot3d load error, falling back to 2D:", err);
+      failed = true;
+      document.body.classList.remove("robot-3d-active");
+      if (streamConfig && currentMode === "robot") start2dStream(streamConfig);
+    }).finally(() => {
+      initPromise = null;
+    });
+  }
+
+  function deactivate() {
+    document.body.classList.remove("robot-3d-active");
+    streamConfig = null;
+    stop2dStream();
+    if (instance) {
+      instance.stopFrameStream();
+      instance.setActive(false);
+    }
+    stopCursorPolling();
+  }
+
+  return {
+    activate,
+    deactivate,
+    startStream(url, token, pw, ph) {
+      streamConfig = { url, token, pw: Number(pw) || 220, ph: Number(ph) || 260 };
+      if (currentMode === "robot") {
+        activate();
+      }
+    },
+    stopStream() {
+      streamConfig = null;
+      stop2dStream();
+      if (instance) instance.stopFrameStream();
+    },
+    setSpeechText(txt) {
+      speechText = String(txt || "").trim();
+      if (instance) instance.setSpeechText(speechText);
+    },
+    setState(s) { if (instance) instance.setState(s); },
+    playEnvelope(levels, fps) { if (instance) instance.playEnvelope(levels, fps); },
+    setHovered(h) {
+      cursorState.hovered = Boolean(h);
+      if (instance) instance.setHovered(cursorState.hovered);
+    },
+    setCursor(nx, ny, inside) {
+      cursorState.nx = Number(nx) || 0;
+      cursorState.ny = Number(ny) || 0;
+      if (instance) instance.setCursor(cursorState.nx, cursorState.ny, Boolean(inside));
+    },
+    setDragging(active, vx, vy) {
+      dragState = { active: Boolean(active), vx: Number(vx) || 0, vy: Number(vy) || 0 };
+      if (instance) instance.setDragging(dragState.active, dragState.vx, dragState.vy);
+    },
+    setTheme(prefs) {
+      if (prefs.renderer === "svg") {
+        stop2dStream();
+        if (instance) {
+          instance.stopFrameStream();
+          instance.setActive(false);
+        }
+        document.body.classList.remove("robot-3d-active");
+        if (currentMode === "robot" && streamConfig) {
+          start2dStream(streamConfig);
+        }
+      } else if (currentMode === "robot") {
+        activate();
+      }
+      if (instance) instance.setTheme(prefs);
+    },
+    notifyCapsuleChanged() { if (instance) instance.notifyCapsuleChanged(); },
+    hasInstance() { return Boolean(instance); },
+  };
+})();
+
 function setState(state, subtitle) {
-  if (!vids[state]) { console.warn("unknown state", state); return; }
+  const videoState = state === "working" ? "thinking" : state;
+  if (!vids[videoState]) { console.warn("unknown state", state); return; }
+  currentRobotState = state;
+  robot3dManager.setState(state);
 
   // Auto-expand if invoked while compact
   if (currentMode === "compact" && state !== "dismiss") {
     jini.toExpanded(false);
   }
 
-  if (current && current !== state) fadeOut(current);
+  if (current && current !== videoState) fadeOut(current);
   const prev = current;
-  const v = vids[state];
-  current = state;
+  const v = vids[videoState];
+  current = videoState;
   v.style.opacity = "1";
 
-  if (prev !== state || !(state === "idle" || state === "listening" || state === "thinking" || state === "talking")) {
+  if (prev !== videoState || !(videoState === "idle" || videoState === "listening" || videoState === "thinking" || videoState === "talking")) {
     v.currentTime = 0; // restart one-shots
   }
   const p = v.play();
   if (p && p.catch) {
     p.catch(() => {
       requestAnimationFrame(() => {
-        if (current === state) {
+        if (current === videoState) {
           const p2 = v.play();
           if (p2 && p2.catch) p2.catch(() => {});
         }
@@ -1161,16 +2180,28 @@ function setState(state, subtitle) {
   updateStatusBadge(state);
   setBubble(subtitle);
 
-  // Update robot speech capsule if in robot mode
+  // Update robot speech capsule (DOM fallback + in-scene CanvasTexture pill for layered sprite)
+  clearTimeout(robotSpeechTimer);
   const rBubble = document.getElementById("robot-speech-capsule");
   const rText = document.getElementById("robot-bubble-text");
+  const cleanSub = (subtitle || "").trim();
+  robot3dManager.setSpeechText(cleanSub);
+  if (cleanSub && state !== "talking" && state !== "listening" && state !== "thinking" && state !== "working") {
+    robotSpeechTimer = setTimeout(() => {
+      if (currentRobotState === "idle") {
+        robot3dManager.setSpeechText("");
+        if (rBubble) rBubble.classList.remove("show");
+      }
+    }, Math.max(3200, 1500 + cleanSub.length * 60));
+  }
   if (rBubble && rText) {
-    if (subtitle && subtitle.trim() !== "") {
-      rText.textContent = subtitle.length > 55 ? subtitle.substring(0, 52) + "..." : subtitle;
+    if (cleanSub !== "") {
+      rText.textContent = cleanSub.length > 55 ? cleanSub.substring(0, 52) + "..." : cleanSub;
       rBubble.classList.add("show");
     } else {
       rBubble.classList.remove("show");
     }
+    robot3dManager.notifyCapsuleChanged();
   }
 }
 
@@ -1222,7 +2253,7 @@ vids.summon.addEventListener("timeupdate", () => {
 });
 
 vids.dismiss.addEventListener("ended", () => {
-  if (current === "dismiss") {
+  if (current === "dismiss" && currentMode !== "robot") {
     jini.toCompact();
   }
 });
@@ -1262,20 +2293,131 @@ const jini = {
   setState,
   setBubble,
 
+  _wasDragged: false,
+  _dragCleanup: null,
+  _resizeCleanup: null,
+
   startDrag(ev) {
     if (ev && ev.button !== 0) return; // Only drag on left mouse button
-    if (ev && ev.target && (ev.target.closest('button') || ev.target.closest('input') || ev.target.closest('select') || ev.target.closest('.interactive'))) {
+    if (ev && ev.target && (
+      ev.target.closest('button') ||
+      ev.target.closest('input') ||
+      ev.target.closest('select') ||
+      ev.target.closest('textarea') ||
+      ev.target.closest('.action-buttons') ||
+      ev.target.closest('.resize-handle') ||
+      ev.target.closest('#settings-modal') ||
+      ev.target.closest('.interactive')
+    )) {
       return;
     }
+    if (jini._dragCleanup) {
+      jini._dragCleanup();
+    }
+    const startX = ev ? ev.screenX : 0;
+    const startY = ev ? ev.screenY : 0;
+    let prevX = startX;
+    let prevY = startY;
+    let prevT = performance.now();
+    jini._wasDragged = false;
+
     try {
       if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.start_drag === "function") {
         window.pywebview.api.start_drag();
       }
     } catch(e) { console.warn("start_drag error", e); }
+
+    const onMove = (moveEv) => {
+      const dx = moveEv.screenX - startX;
+      const dy = moveEv.screenY - startY;
+      if (Math.hypot(dx, dy) > 4) {
+        jini._wasDragged = true;
+      }
+      if (!jini._wasDragged) return;
+      if (currentMode === "robot") {
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - prevT) / 1000);
+        const vx = (moveEv.screenX - prevX) / dt;
+        const vy = (moveEv.screenY - prevY) / dt;
+        prevX = moveEv.screenX;
+        prevY = moveEv.screenY;
+        prevT = now;
+        robot3dManager.setDragging(true, vx, vy);
+      }
+      try {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.drag_step === "function") {
+          window.pywebview.api.drag_step(dx, dy);
+        }
+      } catch(e) {}
+    };
+
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      jini._dragCleanup = null;
+      if (currentMode === "robot") {
+        robot3dManager.setDragging(false, 0, 0);
+      }
+      try {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.end_drag === "function") {
+          window.pywebview.api.end_drag();
+        }
+      } catch(e) {}
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    jini._dragCleanup = onUp;
+  },
+
+  startResize(ev, direction = "se") {
+    if (ev) {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    if (jini._resizeCleanup) {
+      jini._resizeCleanup();
+    }
+    const startX = ev ? ev.screenX : 0;
+    const startY = ev ? ev.screenY : 0;
+
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.start_resize === "function") {
+        window.pywebview.api.start_resize(direction);
+      }
+    } catch(e) { console.warn("start_resize error", e); }
+
+    const onMove = (moveEv) => {
+      const dx = moveEv.screenX - startX;
+      const dy = moveEv.screenY - startY;
+      try {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.resize_step === "function") {
+          window.pywebview.api.resize_step(dx, dy);
+        }
+      } catch(e) {}
+    };
+
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      jini._resizeCleanup = null;
+      try {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.end_resize === "function") {
+          window.pywebview.api.end_resize();
+        }
+      } catch(e) {}
+      fitLayers();
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    jini._resizeCleanup = onUp;
   },
 
   toExpanded(triggerSummon = true) {
     currentMode = "expanded";
+    robot3dManager.deactivate();
     document.body.className = "mode-expanded";
     jini.closeSettings();
     fitLayers();
@@ -1297,13 +2439,16 @@ const jini = {
 
   toCompact() {
     currentMode = "compact";
+    robot3dManager.deactivate();
     document.body.className = "mode-compact";
     jini.closeSettings();
     try {
-      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.minimize === "function") {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.to_compact_orb === "function") {
+        window.pywebview.api.to_compact_orb();
+      } else if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.minimize === "function") {
         window.pywebview.api.minimize();
       }
-    } catch(e) { console.warn("minimize error", e); }
+    } catch(e) { console.warn("compact orb error", e); }
   },
 
   toRobotMode() {
@@ -1315,6 +2460,7 @@ const jini = {
         window.pywebview.api.to_robot_mode();
       }
     } catch(e) { console.warn("to_robot_mode error", e); }
+    robot3dManager.activate();
   },
 
   onRobotRightClick(ev) {
@@ -1331,6 +2477,10 @@ const jini = {
 
   onRobotClick(ev) {
     if (ev) { ev.stopPropagation(); }
+    if (jini._wasDragged) {
+      jini._wasDragged = false;
+      return;
+    }
     console.log("[jini] robot clicked -> waking/listening");
     jini.onMicClick();
   },
@@ -1339,7 +2489,11 @@ const jini = {
     jini.onRobotRightClick(null);
   },
 
-  onOrbClick() {
+  onOrbClick(ev) {
+    if (jini._wasDragged) {
+      jini._wasDragged = false;
+      return;
+    }
     // User clicked the Siri Orb: expand window and play summon
     jini.toExpanded(true);
     try {
@@ -1359,7 +2513,11 @@ const jini = {
     } catch(e) { console.warn("mic click error", e); }
   },
 
-  onStageClick() {
+  onStageClick(ev) {
+    if (jini._wasDragged) {
+      jini._wasDragged = false;
+      return;
+    }
     console.log("[jini] stage clicked -> wake Jini");
     jini.onMicClick();
   },
@@ -1370,10 +2528,11 @@ const jini = {
         window.pywebview.api.toggle_size();
       }
     } catch(e) { console.warn("toggle_size error", e); }
+    setTimeout(fitLayers, 80);
   },
 
   onMinClick() {
-    // User clicked minimize button: play dismiss animation, then minimize window to taskbar
+    // User clicked minimize button: play brief dismiss feedback, then minimize window to taskbar
     setState("dismiss", "পরে দেখা হবে আকা!");
     setTimeout(() => {
       try {
@@ -1381,7 +2540,7 @@ const jini = {
           window.pywebview.api.minimize();
         }
       } catch(e) { console.warn("min click error", e); }
-    }, 450);
+    }, 220);
   },
 
   /* ---------- Settings Modal Controllers ---------- */
@@ -1389,6 +2548,10 @@ const jini = {
     const modal = document.getElementById("settings-modal");
     if (modal) {
       modal.classList.add("show");
+      jini._onTempInput(document.getElementById("cfg-temp"));
+      jini._onRateInput(document.getElementById("cfg-rate"));
+      const scaleEl = document.getElementById("cfg-robot-scale");
+      if (scaleEl) jini.setRobotScale(scaleEl.value);
       jini.loadSettings();
     }
   },
@@ -1411,10 +2574,186 @@ const jini = {
   },
 
   setAccentTheme(hexColor, el) {
-    document.documentElement.style.setProperty("--accent-color", hexColor);
-    document.documentElement.style.setProperty("--accent-glow", hexColor + "70");
+    const color = String(hexColor || "#00f0ff").trim();
+    const isHex6 = /^#[0-9a-fA-F]{6}$/.test(color);
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--accent-color", color);
+    rootStyle.setProperty("--accent-glow", isHex6 ? color + "73" : color);
+    rootStyle.setProperty("--accent-soft", isHex6 ? color + "28" : "rgba(0, 240, 255, 0.16)");
+    rootStyle.setProperty("--accent-border", isHex6 ? color + "73" : "rgba(0, 240, 255, 0.45)");
     document.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("active"));
-    if (el) el.classList.add("active");
+    const targetEl = el || document.querySelector(`.color-swatch[data-color="${color.toLowerCase()}"]`);
+    if (targetEl) targetEl.classList.add("active");
+    currentVisualPrefs = Object.assign({}, currentVisualPrefs, { accentColor: color });
+    robot3dManager.setTheme(currentVisualPrefs);
+  },
+
+  _setSelectValue(el, value) {
+    if (!el || value === undefined || value === null || value === "") return;
+    const strVal = String(value);
+    if (!Array.from(el.options).some(o => o.value === strVal)) {
+      const opt = document.createElement("option");
+      opt.value = strVal;
+      opt.textContent = strVal;
+      el.appendChild(opt);
+    }
+    el.value = strVal;
+  },
+
+  _syncRangeTrack(el) {
+    if (!el) return;
+    const min = parseFloat(el.min || "0");
+    const max = parseFloat(el.max || "100");
+    const val = parseFloat(el.value || "0");
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    el.style.background = `linear-gradient(to right, var(--accent-color) 0%, var(--accent-color) ${pct.toFixed(1)}%, rgba(255, 255, 255, 0.12) ${pct.toFixed(1)}%, rgba(255, 255, 255, 0.12) 100%)`;
+  },
+
+  _onTempInput(el) {
+    if (!el) return;
+    const num = parseFloat(el.value);
+    const pill = document.getElementById("temp-val");
+    if (pill) pill.textContent = Number.isNaN(num) ? "0.70" : num.toFixed(2);
+    jini._syncRangeTrack(el);
+  },
+
+  _onRateInput(el) {
+    if (!el) return;
+    const num = parseInt(el.value, 10);
+    const safe = Number.isNaN(num) ? 4 : num;
+    const pill = document.getElementById("rate-val");
+    if (pill) pill.textContent = (safe >= 0 ? "+" : "") + safe + "%";
+    jini._syncRangeTrack(el);
+  },
+
+  _onLiveFpsInput(el) {
+    if (!el) return;
+    const num = parseFloat(el.value);
+    const safe = Number.isNaN(num) ? 1.0 : Math.max(0.2, Math.min(5.0, num));
+    const pill = document.getElementById("live-fps-val");
+    if (pill) pill.textContent = safe.toFixed(1) + " fps";
+    jini._syncRangeTrack(el);
+  },
+
+  _skydiveActive: false,
+  _driveConsent: false,
+  _voicePipeline: "modular",
+
+  _syncSkydiveUi(mode, driveConsent, voicePipeline, readinessNote = "") {
+    const m = String(mode || jini._execMode || "background").toLowerCase();
+    const consent = Boolean(driveConsent);
+    const vp = String(voicePipeline || jini._voicePipeline || "modular").toLowerCase();
+    jini._driveConsent = consent;
+    jini._voicePipeline = vp;
+    const isSkydive = (m === "drive" && consent);
+    jini._skydiveActive = isSkydive;
+
+    const badge = document.getElementById("skydive-status-badge");
+    if (badge) {
+      badge.className = "key-badge " + (isSkydive ? "ok" : "missing");
+      if (isSkydive && vp === "live") {
+        badge.textContent = "Drive + Live Active";
+      } else if (isSkydive) {
+        badge.textContent = "Drive + Modular Active";
+      } else {
+        const modeTitles = { "background": "Background", "drive": "Drive", "guide": "Guide", "dry-run": "Dry-Run" };
+        const vpTitle = vp === "live" ? "Live" : (vp === "legacy" ? "Legacy" : "Modular");
+        badge.textContent = `${modeTitles[m] || m} / ${vpTitle}`;
+      }
+    }
+
+    const btn = document.getElementById("btn-skydive-preset");
+    if (btn) {
+      btn.textContent = isSkydive ? "Disable Skydive Mode" : "Enable Skydive Mode";
+      btn.className = "btn-action " + (isSkydive ? "btn-secondary" : "btn-primary");
+    }
+
+    const noteEl = document.getElementById("skydive-readiness-note");
+    if (noteEl && readinessNote) {
+      noteEl.textContent = readinessNote;
+    }
+
+    jini._setSelectValue(document.getElementById("cfg-exec-mode"), m);
+    const elConsent = document.getElementById("cfg-drive-consent");
+    if (elConsent) elConsent.checked = consent;
+  },
+
+  toggleSkydivePreset() {
+    const btn = document.getElementById("btn-skydive-preset");
+    if (btn) btn.disabled = true;
+    const wantEnable = !jini._skydiveActive;
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.enable_skydive_preset === "function") {
+        Promise.resolve(window.pywebview.api.enable_skydive_preset(wantEnable, true)).then(res => {
+          if (btn) btn.disabled = false;
+          const msg = document.getElementById("settings-status-msg");
+          if (res && res.ok) {
+            if (res.voice_pipeline) {
+              jini._setSelectValue(document.getElementById("cfg-voice-pipeline"), res.voice_pipeline);
+            }
+            jini._driveConsent = Boolean(res.drive_consent);
+            jini._voicePipeline = res.voice_pipeline || jini._voicePipeline;
+            jini.onExecutionModeUpdated(res.mode || (wantEnable ? "drive" : "background"), false);
+            jini._syncSkydiveUi(res.mode, res.drive_consent, res.voice_pipeline, res.readiness_note || "");
+            if (msg) {
+              msg.classList.remove("error");
+              msg.textContent = wantEnable ? "Skydive Mode enabled" : "Skydive Mode disabled";
+              msg.classList.add("show");
+              setTimeout(() => { msg.classList.remove("show"); }, 2500);
+            }
+          } else {
+            const errText = (res && res.error) ? res.error : "Unable to update Skydive preset";
+            const noteEl = document.getElementById("skydive-readiness-note");
+            if (noteEl) noteEl.textContent = errText;
+            if (msg) {
+              msg.textContent = errText;
+              msg.classList.add("error", "show");
+              setTimeout(() => { msg.classList.remove("show"); }, 3500);
+            }
+          }
+        }).catch(err => {
+          if (btn) btn.disabled = false;
+          console.warn("toggleSkydivePreset error", err);
+        });
+      } else {
+        if (btn) btn.disabled = false;
+      }
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      console.warn("toggleSkydivePreset exception", e);
+    }
+  },
+
+  setRobotScale(scale, el) {
+    const parsed = parseFloat(scale);
+    const clamped = Math.max(0.65, Math.min(2.0, Number.isNaN(parsed) ? 1.0 : parsed));
+    const slider = document.getElementById("cfg-robot-scale");
+    if (slider) {
+      slider.value = clamped.toFixed(2);
+      jini._syncRangeTrack(slider);
+    }
+    const pill = document.getElementById("robot-scale-val");
+    if (pill) {
+      const w = Math.max(120, Math.round(220 * clamped));
+      const h = Math.max(142, Math.round(260 * clamped));
+      pill.textContent = `${clamped.toFixed(2)}x · ${w}×${h} px`;
+    }
+    document.querySelectorAll("#robot-scale-presets .preset-btn").forEach(btn => {
+      const bVal = parseFloat(btn.getAttribute("data-scale") || "1");
+      const isMatch = el ? btn === el : Math.abs(bVal - clamped) < 0.03;
+      btn.classList.toggle("active", isMatch);
+    });
+  },
+
+  _updateKeyBadges(keys) {
+    if (!keys) return;
+    [["gemini", "badge-key-gemini"], ["groq", "badge-key-groq"], ["openrouter", "badge-key-openrouter"]].forEach(([k, id]) => {
+      const badge = document.getElementById(id);
+      if (!badge) return;
+      const ok = Boolean(keys[k]);
+      badge.className = "key-badge " + (ok ? "ok" : "missing");
+      badge.textContent = ok ? "Configured" : "Not set";
+    });
   },
 
   onAvatarSelectChange(val) {
@@ -1431,37 +2770,38 @@ const jini = {
     if (!cfg) return;
     const blink = cfg.robot_blinking !== false;
     const hover = cfg.robot_hover !== false;
+    const renderer = cfg.robot_renderer || currentVisualPrefs.renderer || "3d";
+    const accentColor = cfg.accent_color || currentVisualPrefs.accentColor || "#00f0ff";
+    currentVisualPrefs = { renderer, blinking: blink, hover, accentColor };
     document.body.classList.toggle("robot-no-blink", !blink);
     document.body.classList.toggle("robot-no-hover", !hover);
+    robot3dManager.setTheme(currentVisualPrefs);
   },
 
-  loadSettings() {
+  loadSettings(isBoot = false) {
     try {
       if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_settings === "function") {
         const promiseOrData = window.pywebview.api.get_settings();
         Promise.resolve(promiseOrData).then(data => {
           if (!data || !data.config) return;
           const cfg = data.config;
-          const elModel = document.getElementById("cfg-model");
-          if (elModel && cfg.model) elModel.value = cfg.model;
+          jini._setSelectValue(document.getElementById("cfg-model"), cfg.model);
 
           const elTemp = document.getElementById("cfg-temp");
           if (elTemp && cfg.temperature !== undefined) {
             elTemp.value = cfg.temperature;
-            document.getElementById("temp-val").textContent = cfg.temperature;
+            jini._onTempInput(elTemp);
           }
 
-          const elStyle = document.getElementById("cfg-style");
-          if (elStyle && cfg.system_style) elStyle.value = cfg.system_style;
-
-          const elVoice = document.getElementById("cfg-voice");
-          if (elVoice && cfg.voice) elVoice.value = cfg.voice;
+          jini._setSelectValue(document.getElementById("cfg-style"), cfg.system_style);
+          jini._setSelectValue(document.getElementById("cfg-voice"), cfg.voice);
 
           const elRate = document.getElementById("cfg-rate");
           if (elRate && cfg.rate) {
-            const num = parseInt(cfg.rate.replace("%", "").replace("+", "")) || 0;
+            const parsedRate = parseInt(String(cfg.rate).replace("%", "").replace("+", ""), 10);
+            const num = Number.isNaN(parsedRate) ? 4 : parsedRate;
             elRate.value = num;
-            document.getElementById("rate-val").textContent = cfg.rate;
+            jini._onRateInput(elRate);
           }
 
           const elMic = document.getElementById("cfg-mic");
@@ -1477,22 +2817,33 @@ const jini = {
               opt.textContent = m;
               elMic.appendChild(opt);
             });
-            if (cfg.microphone) {
-              if (!Array.from(elMic.options).some(o => o.value === cfg.microphone)) {
-                const customOpt = document.createElement("option");
-                customOpt.value = cfg.microphone;
-                customOpt.textContent = cfg.microphone;
-                elMic.appendChild(customOpt);
-              }
-              elMic.value = cfg.microphone;
-            }
+            jini._setSelectValue(elMic, cfg.microphone || "default");
           }
 
-          const elStt = document.getElementById("cfg-stt");
-          if (elStt && cfg.stt_engine) elStt.value = cfg.stt_engine;
+          jini._setSelectValue(document.getElementById("cfg-stt"), cfg.stt_engine);
+          jini._setSelectValue(document.getElementById("cfg-voice-pipeline"), cfg.voice_pipeline || "modular");
+          const elLiveModel = document.getElementById("cfg-live-model");
+          if (elLiveModel && cfg.live_model) elLiveModel.value = cfg.live_model;
+          const elLiveFps = document.getElementById("cfg-live-fps");
+          if (elLiveFps && cfg.live_video_fps !== undefined) {
+            elLiveFps.value = cfg.live_video_fps;
+            jini._onLiveFpsInput(elLiveFps);
+          }
+          const elDoubleSpace = document.getElementById("cfg-double-space");
+          if (elDoubleSpace) elDoubleSpace.checked = Boolean(cfg.double_space_live_toggle);
 
-          const elAvatar = document.getElementById("cfg-avatar");
-          if (elAvatar && cfg.active_avatar) elAvatar.value = cfg.active_avatar;
+          jini._setSelectValue(document.getElementById("cfg-grounder-backend"), cfg.pointer_grounder_backend || "auto");
+          const elGrounderUrl = document.getElementById("cfg-grounder-url");
+          if (elGrounderUrl) elGrounderUrl.value = cfg.pointer_grounder_url || "";
+          const elGrounderModel = document.getElementById("cfg-grounder-model");
+          if (elGrounderModel && cfg.pointer_grounder_model) elGrounderModel.value = cfg.pointer_grounder_model;
+
+          jini._loadedActiveAvatar = cfg.active_avatar || "genie";
+          jini._setSelectValue(document.getElementById("cfg-avatar"), jini._loadedActiveAvatar);
+          jini.setRobotScale(cfg.robot_scale !== undefined ? cfg.robot_scale : 1.0);
+
+          const elRobot3d = document.getElementById("cfg-robot-3d");
+          if (elRobot3d) elRobot3d.checked = (cfg.robot_renderer || "3d") !== "svg";
 
           const elBlink = document.getElementById("cfg-robot-blink");
           if (elBlink && cfg.robot_blinking !== undefined) elBlink.checked = cfg.robot_blinking;
@@ -1512,18 +2863,59 @@ const jini = {
           const elMemory = document.getElementById("cfg-memory");
           if (elMemory && cfg.memory_enabled !== undefined) elMemory.checked = cfg.memory_enabled;
 
+          jini._updateKeyBadges(data.keys_configured);
+
           if (cfg.accent_color) {
             jini.setAccentTheme(cfg.accent_color);
           }
           jini.applyVisualPrefs(cfg);
+          const resolvedMode = data.execution_mode || cfg.execution_mode || "background";
+          const resolvedConsent = data.drive_consent !== undefined ? Boolean(data.drive_consent) : Boolean(cfg.drive_consent);
+          const resolvedPipeline = cfg.voice_pipeline || "modular";
+          jini._driveConsent = resolvedConsent;
+          jini._voicePipeline = resolvedPipeline;
+          jini.onExecutionModeUpdated(resolvedMode, false);
+          jini._syncSkydiveUi(resolvedMode, resolvedConsent, resolvedPipeline);
+          if (isBoot) {
+            if (cfg.active_avatar === "robot" && currentMode !== "robot") {
+              jini.toRobotMode();
+            } else if (cfg.active_avatar === "orb" && currentMode !== "compact") {
+              jini.toCompact();
+            }
+          }
         }).catch(err => console.warn("loadSettings error", err));
       }
     } catch(e) { console.warn("get_settings error", e); }
   },
 
   saveSettings() {
+    if (jini._savingSettings) return;
+    jini._savingSettings = true;
+    const saveBtn = document.getElementById("btn-save-settings");
+    if (saveBtn) saveBtn.disabled = true;
+
+    const releaseSaveLock = () => {
+      jini._savingSettings = false;
+      if (saveBtn) saveBtn.disabled = false;
+    };
+
     const parsedTemp = parseFloat(document.getElementById("cfg-temp").value);
-    const rateVal = parseInt(document.getElementById("cfg-rate").value, 10) || 0;
+    const parsedRate = parseInt(document.getElementById("cfg-rate").value, 10);
+    const rateVal = Number.isNaN(parsedRate) ? 4 : parsedRate;
+    const scaleInput = document.getElementById("cfg-robot-scale");
+    const parsedScale = scaleInput ? parseFloat(scaleInput.value) : 1.0;
+    const safeScale = Number.isNaN(parsedScale) ? 1.0 : Math.round(Math.max(0.65, Math.min(2.0, parsedScale)) * 100) / 100;
+    const elLiveFps = document.getElementById("cfg-live-fps");
+    const parsedLiveFps = elLiveFps ? parseFloat(elLiveFps.value) : 1.0;
+    const elDoubleSpace = document.getElementById("cfg-double-space");
+    const elVoicePipeline = document.getElementById("cfg-voice-pipeline");
+    const elLiveModel = document.getElementById("cfg-live-model");
+    const elGrounderBackend = document.getElementById("cfg-grounder-backend");
+    const elGrounderUrl = document.getElementById("cfg-grounder-url");
+    const elGrounderModel = document.getElementById("cfg-grounder-model");
+    const elExecMode = document.getElementById("cfg-exec-mode");
+    const elDriveConsent = document.getElementById("cfg-drive-consent");
+    const prevAvatar = jini._loadedActiveAvatar || "genie";
     const updates = {
       model: document.getElementById("cfg-model").value,
       temperature: Number.isNaN(parsedTemp) ? 0.7 : parsedTemp,
@@ -1532,7 +2924,18 @@ const jini = {
       rate: (rateVal >= 0 ? "+" : "") + rateVal + "%",
       microphone: document.getElementById("cfg-mic").value || "default",
       stt_engine: document.getElementById("cfg-stt").value,
+      voice_pipeline: elVoicePipeline ? elVoicePipeline.value : "modular",
+      live_model: (elLiveModel && elLiveModel.value.trim()) ? elLiveModel.value.trim() : "gemini-2.5-flash-native-audio-preview-09-2025",
+      live_video_fps: Number.isNaN(parsedLiveFps) ? 1.0 : Math.round(Math.max(0.2, Math.min(5.0, parsedLiveFps)) * 100) / 100,
+      double_space_live_toggle: elDoubleSpace ? Boolean(elDoubleSpace.checked) : false,
+      pointer_grounder_backend: elGrounderBackend ? elGrounderBackend.value : "auto",
+      pointer_grounder_url: elGrounderUrl ? elGrounderUrl.value.trim() : "",
+      pointer_grounder_model: (elGrounderModel && elGrounderModel.value.trim()) ? elGrounderModel.value.trim() : "gemini-3.5-flash",
+      execution_mode: elExecMode ? elExecMode.value : (jini._execMode || "background"),
+      drive_consent: elDriveConsent ? Boolean(elDriveConsent.checked) : Boolean(jini._driveConsent),
       active_avatar: document.getElementById("cfg-avatar").value,
+      robot_scale: safeScale,
+      robot_renderer: (document.getElementById("cfg-robot-3d") && !document.getElementById("cfg-robot-3d").checked) ? "svg" : "3d",
       robot_blinking: document.getElementById("cfg-robot-blink").checked,
       robot_hover: document.getElementById("cfg-robot-hover").checked,
       always_on_top: document.getElementById("cfg-ontop").checked,
@@ -1549,53 +2952,252 @@ const jini = {
     const elGrKey = document.getElementById("cfg-groq-key");
     const grKey = elGrKey ? elGrKey.value : "";
     if (grKey && grKey.trim() !== "") updates.groq_api_key = grKey.trim();
+    const elOrKey = document.getElementById("cfg-openrouter-key");
+    const orKey = elOrKey ? elOrKey.value : "";
+    if (orKey && orKey.trim() !== "") updates.openrouter_api_key = orKey.trim();
 
     try {
       if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.save_settings === "function") {
         Promise.resolve(window.pywebview.api.save_settings(JSON.stringify(updates))).then(res => {
+          releaseSaveLock();
+          const msg = document.getElementById("settings-status-msg");
+          if (res && res.success === false) {
+            if (msg) {
+              msg.textContent = "Save failed: " + (res.error || "Unknown error");
+              msg.classList.add("error", "show");
+              setTimeout(() => { msg.classList.remove("show"); }, 3500);
+            }
+            return;
+          }
           if (elGKey && updates.gemini_api_key) elGKey.value = "";
           if (elGrKey && updates.groq_api_key) elGrKey.value = "";
-          const msg = document.getElementById("settings-status-msg");
+          if (elOrKey && updates.openrouter_api_key) elOrKey.value = "";
+          if (res && res.keys_configured) jini._updateKeyBadges(res.keys_configured);
+          const nextMode = (res && res.execution_mode) ? res.execution_mode : updates.execution_mode;
+          const nextConsent = (res && res.drive_consent !== undefined) ? Boolean(res.drive_consent) : Boolean(updates.drive_consent);
+          jini._driveConsent = nextConsent;
+          jini._voicePipeline = updates.voice_pipeline || jini._voicePipeline;
+          jini.onExecutionModeUpdated(nextMode, false);
+          jini._syncSkydiveUi(nextMode, nextConsent, jini._voicePipeline);
+          jini._loadedActiveAvatar = updates.active_avatar;
           if (msg) {
-            msg.textContent = "✓ সংরক্ষিত হয়েছে!";
+            msg.classList.remove("error");
+            msg.textContent = "Changes saved";
             msg.classList.add("show");
             setTimeout(() => { msg.classList.remove("show"); }, 2500);
           }
+          const targetMode = updates.active_avatar === "orb" ? "compact" : (updates.active_avatar === "robot" ? "robot" : "expanded");
+          if (updates.active_avatar && updates.active_avatar !== prevAvatar && targetMode !== currentMode) {
+            setTimeout(() => { jini.onAvatarSelectChange(updates.active_avatar); }, 450);
+          }
+        }).catch(err => {
+          releaseSaveLock();
+          console.warn("save_settings async error", err);
         });
+      } else {
+        releaseSaveLock();
       }
-    } catch(e) { console.warn("save_settings error", e); }
+    } catch(e) {
+      releaseSaveLock();
+      console.warn("save_settings error", e);
+    }
   },
 
   runDiagnostics() {
     const container = document.getElementById("diag-results");
     if (!container) return;
+    const esc = (s) => String(s || "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
     container.style.display = "flex";
-    container.innerHTML = "<span style='color:#38bdf8;'>টেস্ট চলছে... অপেক্ষা করুন...</span>";
+    container.innerHTML = `<div class="diag-row"><span class="diag-key">Status</span><span class="diag-val" style="color:#38bdf8;">Running checks...</span></div>`;
 
     try {
       if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.run_diagnostics === "function") {
         Promise.resolve(window.pywebview.api.run_diagnostics()).then(res => {
+          const micLabel = res.mic
+            ? `Ready (${res.mic_count || 1} device${(res.mic_count || 1) > 1 ? "s" : ""}${res.selected_mic_ok === false ? ", selected unavailable" : ""})`
+            : "Not found";
+          const micColor = !res.mic ? "#f87171" : (res.selected_mic_ok === false ? "#fbbf24" : "#34d399");
           let html = "";
-          html += `<div>🎙️ মাইক্রোফোন: <strong style='color:${res.mic ? "#10b981" : "#ef4444"};'>${res.mic ? "সক্রিয় (Active)" : "পাওয়া যায়নি (Not Found)"}</strong></div>`;
-          html += `<div>🧠 Gemini Brain API: <strong style='color:${res.gemini ? "#10b981" : "#f59e0b"};'>${res.gemini ? "কনফিগার করা আছে (Connected)" : "কি অনুপস্থিত (Missing Key)"}</strong></div>`;
-          html += `<div>⚡ Groq STT Engine: <strong style='color:${res.groq ? "#10b981" : "#f59e0b"};'>${res.groq ? "সক্রিয় (Configured)" : "গুগল স্পিচ ফলব্যাক"}</strong></div>`;
-          html += `<div>🔊 অডিও আউটপুট (TTS): <strong style='color:#10b981;'>প্রস্তুত (Ready)</strong></div>`;
+          html += `<div class="diag-row"><span class="diag-key">Microphone</span><span class="diag-val" style="color:${micColor};">${esc(micLabel)}</span></div>`;
+          html += `<div class="diag-row"><span class="diag-key">Gemini API</span><span class="diag-val" style="color:${res.gemini ? "#34d399" : "#fbbf24"};">${res.gemini ? "Connected" : "Missing key"}</span></div>`;
+          html += `<div class="diag-row"><span class="diag-key">Groq API (LLM / STT)</span><span class="diag-val" style="color:${res.groq ? "#34d399" : "#fbbf24"};">${res.groq ? "Connected" : "Google fallback"}</span></div>`;
+          html += `<div class="diag-row"><span class="diag-key">OpenRouter API</span><span class="diag-val" style="color:${res.openrouter ? "#34d399" : "#94a3b8"};">${res.openrouter ? "Connected" : "Not configured"}</span></div>`;
+          html += `<div class="diag-row"><span class="diag-key">Audio Output (TTS)</span><span class="diag-val" style="color:${res.audio_out ? "#34d399" : "#f87171"};">${res.audio_out ? "Ready" : "Unavailable"}</span></div>`;
+          html += `<div class="diag-row"><span class="diag-key">Desktop Driver</span><span class="diag-val" style="color:${res.driver_backend === "rust" ? "#34d399" : "#38bdf8"};">${esc(res.driver_backend || "python")} · ${res.hooks_available ? "hooks ready" : "no hooks"}</span></div>`;
+          html += `<div class="diag-row"><span class="diag-key">Voice Pipeline</span><span class="diag-val" style="color:${res.live_ready ? "#34d399" : "#fbbf24"};">${esc(res.voice_pipeline || "modular")} · ${res.live_ready ? "Live Ready" : "Modular Ready"}</span></div>`;
+          html += `<div class="diag-row"><span class="diag-key">Pointer Grounder</span><span class="diag-val" style="color:#94a3b8;">${esc(res.grounder_backend || "auto")}</span></div>`;
+          html += `<div class="diag-row"><span class="diag-key">Runtime</span><span class="diag-val" style="color:#94a3b8;">${esc(res.active_model)} · ${esc(res.stt_engine)} · ${esc(res.hotkey)}</span></div>`;
           container.innerHTML = html;
+          const scroller = container.closest(".settings-content");
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
         }).catch(err => {
-          container.innerHTML = `<span style='color:#ef4444;'>টেস্ট ব্যর্থ: ${err}</span>`;
+          container.innerHTML = `<div class="diag-row"><span class="diag-key">Error</span><span class="diag-val" style="color:#f87171;">${esc(err)}</span></div>`;
         });
       }
     } catch(e) {
-      container.innerHTML = `<span style='color:#ef4444;'>টেস্ট চালানো যায়নি</span>`;
+      container.innerHTML = `<div class="diag-row"><span class="diag-key">Error</span><span class="diag-val" style="color:#f87171;">Unable to run diagnostics</span></div>`;
     }
+  },
+
+  playEnvelope(levels, fps = 25) {
+    robot3dManager.playEnvelope(levels, fps);
+  },
+
+  startRobotStream(url, token, pw, ph) {
+    robot3dManager.startStream(url, token, pw, ph);
+  },
+
+  stopRobotStream() {
+    robot3dManager.stopStream();
+  },
+
+  setRobotHovered(hovered) {
+    robot3dManager.setHovered(hovered);
+  },
+
+  setRobotCursor(nx, ny, inside) {
+    robot3dManager.setCursor(nx, ny, inside);
+  },
+
+  setRobotDragging(active, vx = 0, vy = 0) {
+    robot3dManager.setDragging(active, vx, vy);
   },
 
   onModeChanged(mode) {
     currentMode = mode;
     document.body.className = "mode-" + mode;
-    if (mode === "expanded") {
-      fitLayers();
+    if (mode === "robot") {
+      robot3dManager.activate();
+    } else {
+      robot3dManager.deactivate();
+      if (mode === "expanded") {
+        fitLayers();
+      }
     }
+  },
+
+  _execMode: "background",
+  _activeConfirmId: null,
+  _confirmTimer: null,
+
+  onExecutionModeUpdated(mode, active = false) {
+    const m = String(mode || "background").toLowerCase();
+    jini._execMode = m;
+    const pill = document.getElementById("btn-exec-mode");
+    if (pill) {
+      const labels = { "dry-run": "Dry", "background": "BG", "drive": "Drive", "guide": "Guide" };
+      pill.textContent = labels[m] || m;
+      pill.className = "mode-pill mode-" + m;
+    }
+    const stopBtn = document.getElementById("btn-emergency-stop");
+    if (stopBtn) {
+      stopBtn.classList.toggle("visible", Boolean(active));
+    }
+    if (m === "drive") {
+      jini._driveConsent = true;
+    }
+    jini._syncSkydiveUi(m, jini._driveConsent, jini._voicePipeline);
+  },
+
+  cycleExecutionMode(scope = "quick") {
+    let next;
+    if (scope === "all") {
+      const order = ["background", "drive", "guide", "dry-run"];
+      const idx = order.indexOf(jini._execMode);
+      next = order[(idx + 1) % order.length];
+    } else {
+      next = jini._execMode === "drive" ? "background" : "drive";
+    }
+    const grantDrive = next === "drive";
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.set_execution_mode === "function") {
+        Promise.resolve(window.pywebview.api.set_execution_mode(next, grantDrive)).then(res => {
+          if (res && res.drive_consent !== undefined) jini._driveConsent = Boolean(res.drive_consent);
+          if (res && res.mode) jini.onExecutionModeUpdated(res.mode, false);
+        });
+      } else {
+        if (grantDrive) jini._driveConsent = true;
+        jini.onExecutionModeUpdated(next, false);
+      }
+    } catch (e) { console.warn("cycleExecutionMode error", e); }
+  },
+
+  emergencyStop() {
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.emergency_stop === "function") {
+        Promise.resolve(window.pywebview.api.emergency_stop()).then(() => {
+          jini.onExecutionModeUpdated(jini._execMode, false);
+          jini.hideConfirmation();
+        });
+      }
+    } catch (e) { console.warn("emergencyStop error", e); }
+  },
+
+  showConfirmation(confirmId, summary, timeoutS = 30) {
+    jini._activeConfirmId = confirmId;
+    const banner = document.getElementById("confirm-banner");
+    const sumEl = document.getElementById("confirm-summary");
+    const cntEl = document.getElementById("confirm-countdown");
+    if (sumEl) sumEl.textContent = String(summary || "");
+    if (banner) banner.classList.add("show");
+    if (jini._confirmTimer) clearInterval(jini._confirmTimer);
+    let left = Math.max(1, parseInt(timeoutS, 10) || 30);
+    if (cntEl) cntEl.textContent = left + "s";
+    jini._confirmTimer = setInterval(() => {
+      left -= 1;
+      if (cntEl) cntEl.textContent = Math.max(0, left) + "s";
+      if (left <= 0) {
+        jini.answerConfirmation(false);
+      }
+    }, 1000);
+  },
+
+  hideConfirmation() {
+    if (jini._confirmTimer) {
+      clearInterval(jini._confirmTimer);
+      jini._confirmTimer = null;
+    }
+    jini._activeConfirmId = null;
+    const banner = document.getElementById("confirm-banner");
+    if (banner) banner.classList.remove("show");
+  },
+
+  answerConfirmation(approved) {
+    const cid = jini._activeConfirmId;
+    jini.hideConfirmation();
+    if (!cid) return;
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.confirm_pending_action === "function") {
+        window.pywebview.api.confirm_pending_action(cid, Boolean(approved));
+      }
+    } catch (e) { console.warn("answerConfirmation error", e); }
+  },
+
+  toggleCommandBar(forceOpen) {
+    const bar = document.getElementById("command-bar");
+    const inp = document.getElementById("cmd-bar-input");
+    if (!bar) return;
+    const next = (forceOpen === undefined) ? !bar.classList.contains("open") : Boolean(forceOpen);
+    bar.classList.toggle("open", next);
+    if (next && inp) {
+      setTimeout(() => { try { inp.focus(); inp.select(); } catch (_e) {} }, 20);
+    }
+  },
+
+  submitCommandBar() {
+    const inp = document.getElementById("cmd-bar-input");
+    if (!inp) return;
+    const text = String(inp.value || "").trim();
+    if (!text) return;
+    inp.value = "";
+    jini.toggleCommandBar(false);
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.submit_text_command === "function") {
+        Promise.resolve(window.pywebview.api.submit_text_command(text)).then(res => {
+          if (res && res.reply) jini.setState("idle", String(res.reply).slice(0, 140));
+        }).catch(err => console.warn("submitCommandBar error", err));
+      }
+    } catch (e) { console.warn("submitCommandBar exception", e); }
   },
 
   layers: vids,
@@ -1603,7 +3205,89 @@ const jini = {
 };
 
 window.jini = jini;
-console.log("[jini] triple-mode overlay ready with robot mascot and settings");
+
+const jiniHost = (() => {
+  const hasTauri = () => Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
+  const tauriInvoke = (cmd, payload) => {
+    if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === "function") {
+      return window.__TAURI_INTERNALS__.invoke(cmd, payload);
+    }
+    if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === "function") {
+      return window.__TAURI__.core.invoke(cmd, payload);
+    }
+    return Promise.reject(new Error("Tauri invoke unavailable"));
+  };
+
+  const apiProxy = new Proxy({}, {
+    get(_target, prop) {
+      const method = String(prop);
+      return (...args) => jiniHost.call(method, ...args);
+    },
+  });
+
+  return {
+    isTauri: hasTauri,
+    backend() {
+      if (window.pywebview && window.pywebview.api && !window.__jinniTauriShim) return "pywebview";
+      if (hasTauri()) return "tauri";
+      return "browser";
+    },
+    api: apiProxy,
+    call(method, ...args) {
+      if (window.pywebview && window.pywebview.api && !window.__jinniTauriShim && typeof window.pywebview.api[method] === "function") {
+        return Promise.resolve(window.pywebview.api[method](...args));
+      }
+      if (hasTauri()) {
+        return tauriInvoke("jinni_rpc", { method, args });
+      }
+      return Promise.resolve(null);
+    },
+  };
+})();
+
+window.jiniHost = jiniHost;
+window.__jinniOnPush = (payload) => {
+  if (!payload || !payload.fn) return;
+  const targetFn = window.jini && window.jini[payload.fn];
+  if (typeof targetFn === "function") {
+    try {
+      targetFn(...(Array.isArray(payload.args) ? payload.args : []));
+    } catch (e) {
+      console.warn("[jini] push dispatch error:", e);
+    }
+  }
+};
+
+if (jiniHost.isTauri() && !window.pywebview) {
+  window.__jinniTauriShim = true;
+  window.pywebview = { api: jiniHost.api };
+  const fireReady = () => {
+    try {
+      if (window.__TAURI__ && window.__TAURI__.event && typeof window.__TAURI__.event.listen === "function") {
+        window.__TAURI__.event.listen("jinni://push", (ev) => window.__jinniOnPush(ev && ev.payload));
+      }
+    } catch (_e) {}
+    try { window.dispatchEvent(new Event("pywebviewready")); } catch (_e) {}
+  };
+  if (document.readyState === "loading") {
+    window.addEventListener("DOMContentLoaded", fireReady, { once: true });
+  } else {
+    setTimeout(fireReady, 0);
+  }
+}
+
+window.addEventListener("pywebviewready", () => {
+  try { jini.loadSettings(true); } catch(e) {}
+});
+window.addEventListener("keydown", (ev) => {
+  if (ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.code === "Space") {
+    ev.preventDefault();
+    if (window.jini && typeof window.jini.toggleCommandBar === "function") {
+      window.jini.toggleCommandBar();
+    }
+  }
+});
+console.log("[jini] triple-mode overlay ready with robot mascot and settings (" + jiniHost.backend() + ")");
 </script>
 </body>
 </html>

@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import sys
 import time
 from logging.handlers import RotatingFileHandler
 
@@ -23,10 +24,18 @@ if not _file_logger.handlers:
     _file_logger.addHandler(_fh)
 
 _PERF_JSONL_PATH = os.path.join(_LOG_DIR, "perf.jsonl")
+_LOG_TO_STDERR = os.environ.get("JINNI_LOG_STDERR", "") == "1"
+
+
+def set_log_to_stderr(enabled: bool = True) -> None:
+    """Route console log lines to stderr so stdio JSON-RPC / CLI JSON streams stay clean."""
+    global _LOG_TO_STDERR
+    _LOG_TO_STDERR = bool(enabled)
 
 
 def log(msg):
-    print(f"[jini] {msg}", flush=True)
+    stream = sys.stderr if _LOG_TO_STDERR else sys.stdout
+    print(f"[jini] {msg}", file=stream, flush=True)
     try:
         _file_logger.info(msg)
     except Exception:

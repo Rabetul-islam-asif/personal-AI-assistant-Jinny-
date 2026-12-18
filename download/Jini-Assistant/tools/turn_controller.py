@@ -21,6 +21,11 @@ except Exception:
     SileroVAD = None
     DynamicAudioDucker = None
 
+try:
+    from jini.audio.echo_gate import EchoGate
+except Exception:
+    EchoGate = None
+
 class TurnState(str, Enum):
     IDLE = "idle"
     LISTENING = "listening"
@@ -92,7 +97,7 @@ def is_incomplete_thought(text: str) -> bool:
     if not words:
         return False
     last = words[-1].lower().rstrip(",;:-")
-    return last in HESITATION_WORDS or text.strip().endswith(("...", "…", ","))
+    return last in HESITATION_WORDS or text.strip().endswith(("...", "…"))
 
 class TurnController:
     """
@@ -112,6 +117,7 @@ class TurnController:
         self.barge_in_audio_queue: queue.Queue = queue.Queue()
         self.vad = SileroVAD() if SileroVAD is not None else None
         self.ducker = DynamicAudioDucker() if DynamicAudioDucker is not None else None
+        self.echo_gate = EchoGate() if EchoGate is not None else None
         self.should_duck: bool = False
 
     def set_state(self, state: TurnState | str):
@@ -126,12 +132,38 @@ class TurnController:
                 self.interrupt_event.clear()
                 self.accumulated_speech_ms = 0.0
 
+    def calibrate_ambient(self, ambient_energy: float) -> None:
+        """Raise uncalibrated RMS barge-in thresholds safely above room noise floor."""
+        try:
+            noise = max(0.0, float(ambient_energy))
+        except Exception:
+            return
+        with self.lock:
+            self.idle_threshold = max(self.idle_threshold, max(750.0, noise * 1.45))
+            self.talking_threshold = max(self.talking_threshold, max(1900.0, noise * 2.8))
+
+    def _drain_barge_in_queue(self) -> None:
+        while not self.barge_in_audio_queue.empty():
+            try:
+                self.barge_in_audio_queue.get_nowait()
+            except Exception:
+                break
+
+    def feed_speaker_pcm(self, pcm: bytes, sample_rate: int = 24000) -> None:
+        if self.echo_gate is not None:
+            self.echo_gate.speaker(pcm, sample_rate=sample_rate)
+
+    def feed_speaker_envelope(self, levels, *, fps: float = 25.0, volume: float = 1.0) -> None:
+        if self.echo_gate is not None:
+            self.echo_gate.speaker_envelope(levels, fps=fps, volume=volume)
+
     def start_talking(self):
         """Enters TALKING state and resets interrupt flag."""
         with self.lock:
             self.state = TurnState.TALKING
             self.interrupt_event.clear()
             self.accumulated_speech_ms = 0.0
+            self._drain_barge_in_queue()
 
     def start_thinking(self):
         """Enters THINKING state and monitors for user speech to cancel thought."""
@@ -139,12 +171,15 @@ class TurnController:
             self.state = TurnState.THINKING
             self.interrupt_event.clear()
             self.accumulated_speech_ms = 0.0
+            self._drain_barge_in_queue()
 
     def stop_talking(self, next_state: TurnState = TurnState.IDLE):
         """Exits TALKING state."""
         with self.lock:
             self.state = next_state
             self.accumulated_speech_ms = 0.0
+        if self.echo_gate is not None:
+            self.echo_gate.interrupted()
 
     def trigger_barge_in(self) -> bool:
         """
@@ -157,8 +192,12 @@ class TurnController:
                 self.state = TurnState.LISTENING
                 self.barge_in_count += 1
                 self.accumulated_speech_ms = 0.0
-                return True
-            return False
+                hit = True
+            else:
+                hit = False
+        if hit and self.echo_gate is not None:
+            self.echo_gate.interrupted()
+        return hit
 
     def is_interrupted(self) -> bool:
         """Returns True if a barge-in event has been signaled."""
@@ -179,6 +218,12 @@ class TurnController:
                 if self.ducker:
                     self.ducker.reset()
                 return False
+
+            if self.state == TurnState.TALKING and self.echo_gate is not None and self.echo_gate.has_active_playback():
+                if not self.echo_gate.microphone(chunk):
+                    self.should_duck = False
+                    self.accumulated_speech_ms = max(0.0, self.accumulated_speech_ms - duration_ms * 0.5)
+                    return False
 
             if self.vad and self.vad.is_available() and self.ducker:
                 prob = self.vad.predict(chunk)
@@ -239,6 +284,7 @@ class BargeInListener:
         self._thread: Optional[threading.Thread] = None
         self._pyaudio = None
         self._stream = None
+        self._active_mic_name = None
         self.ring_buffer = collections.deque(maxlen=100) # ~3.2s rolling buffer @ 32ms/chunk
 
     def start(self):
@@ -273,6 +319,7 @@ class BargeInListener:
         pa_mod = None
         pa_int16 = 16
         chunk_duration_ms = (self.chunk_size / self.sample_rate) * 1000.0
+        warmup_chunks = 0
 
         try:
             while not self._stop_event.is_set():
@@ -285,8 +332,24 @@ class BargeInListener:
                         except Exception:
                             pass
                         self._stream = None
+                    self.ring_buffer.clear()
+                    warmup_chunks = 0
                     time.sleep(0.04)
                     continue
+
+                try:
+                    from jini.core.config import CONFIG as _cfg
+                    desired_mic = _cfg.get("microphone", "default")
+                except Exception:
+                    desired_mic = "default"
+
+                if self._stream is not None and desired_mic != self._active_mic_name:
+                    try:
+                        self._stream.stop_stream()
+                        self._stream.close()
+                    except Exception:
+                        pass
+                    self._stream = None
 
                 # Ensure PyAudio and stream are initialized safely with mic_lock
                 if self._stream is None:
@@ -304,13 +367,28 @@ class BargeInListener:
                                     self._pyaudio = pyaudio.PyAudio()
                                     pa_int16 = getattr(pyaudio, 'paInt16', 16)
 
-                            self._stream = self._pyaudio.open(
-                                format=pa_int16,
-                                channels=1,
-                                rate=self.sample_rate,
-                                input=True,
-                                frames_per_buffer=self.chunk_size,
-                            )
+                            self._active_mic_name = desired_mic
+                            open_kwargs = {
+                                "format": pa_int16,
+                                "channels": 1,
+                                "rate": self.sample_rate,
+                                "input": True,
+                                "frames_per_buffer": self.chunk_size,
+                            }
+                            try:
+                                from jini.audio.stt import resolve_microphone_index
+                                mic_idx = resolve_microphone_index(desired_mic)
+                            except Exception:
+                                mic_idx = None
+                            if mic_idx is not None:
+                                try:
+                                    self._stream = self._pyaudio.open(**open_kwargs, input_device_index=mic_idx)
+                                except Exception:
+                                    self._stream = self._pyaudio.open(**open_kwargs)
+                            else:
+                                self._stream = self._pyaudio.open(**open_kwargs)
+                            self.ring_buffer.clear()
+                            warmup_chunks = 3
                     except Exception:
                         self._stream = None
                         time.sleep(0.04)
@@ -324,6 +402,10 @@ class BargeInListener:
 
                 if not data:
                     time.sleep(0.01)
+                    continue
+
+                if warmup_chunks > 0:
+                    warmup_chunks -= 1
                     continue
 
                 self.ring_buffer.append(data)
@@ -341,6 +423,8 @@ class BargeInListener:
                         silence_ms = 0.0
                         total_ms = 0.0
                         max_ms = 10000.0
+                        active_frames = 0
+                        active_floor = max(450.0, self.tc.idle_threshold * 0.75)
 
                         while not self._stop_event.is_set() and total_ms < max_ms:
                             try:
@@ -354,6 +438,8 @@ class BargeInListener:
                             total_ms += chunk_duration_ms
 
                             rms = calculate_rms(chunk)
+                            if rms >= active_floor:
+                                active_frames += 1
                             if rms < self.tc.idle_threshold:
                                 silence_ms += chunk_duration_ms
                                 if silence_ms >= 600.0:
@@ -361,13 +447,14 @@ class BargeInListener:
                             else:
                                 silence_ms = 0.0
 
-                        pcm_bytes = b"".join(captured_chunks)
-                        try:
-                            import speech_recognition as sr
-                            audio_data = sr.AudioData(pcm_bytes, self.sample_rate, 2)
-                            self.tc.barge_in_audio_queue.put(audio_data)
-                        except Exception:
-                            pass
+                        if active_frames >= 3 and len(captured_chunks) >= 8:
+                            pcm_bytes = b"".join(captured_chunks)
+                            try:
+                                import speech_recognition as sr
+                                audio_data = sr.AudioData(pcm_bytes, self.sample_rate, 2)
+                                self.tc.barge_in_audio_queue.put(audio_data)
+                            except Exception:
+                                pass
                 else:
                     time.sleep(0.005)
         except Exception:

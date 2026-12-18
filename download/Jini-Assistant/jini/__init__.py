@@ -1,5 +1,9 @@
 """Project Jini — AI Desktop Companion."""
 
+import os
+
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+
 __version__ = "2.2.0"
 
 from jini.audio.tts import TTSEngine, VoiceOut, speak_line

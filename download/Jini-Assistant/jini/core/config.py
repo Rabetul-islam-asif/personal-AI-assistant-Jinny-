@@ -10,6 +10,13 @@ TTS_CACHE = os.path.join(BASE_DIR, "tts_cache")
 os.makedirs(TTS_CACHE, exist_ok=True)
 
 
+from jini.core.secrets import load_dpapi_secrets, store_dpapi_secrets
+
+
+def _dpapi_secrets_path() -> str:
+    return os.path.join(BASE_DIR, "data", "secrets.dpapi.json")
+
+
 def _load_env_fallback():
     keys_to_load = ["GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"]
     for env_file in [
@@ -29,6 +36,11 @@ def _load_env_fallback():
                 pass
 
 
+# Precedence: exported env vars > DPAPI encrypted store > legacy plaintext .env
+try:
+    load_dpapi_secrets(path=_dpapi_secrets_path(), override=False)
+except Exception:
+    pass
 _load_env_fallback()
 
 CONFIG = {
@@ -37,9 +49,10 @@ CONFIG = {
     "model": "gemini-3.5-flash-lite",
     "window": {"w": 470, "h": 620, "margin": 36},
     "compact_window": {"w": 86, "h": 86, "margin": 36},
-    "robot_window": {"w": 105, "h": 130, "margin": 36},
+    "robot_window": {"w": 220, "h": 260, "margin": 36},
     "default_mode": "expanded",        # "compact" (Siri Orb) | "expanded" (Full Genie) | "robot"
     "active_avatar": "genie",          # "genie" | "robot" | "orb"
+    "robot_renderer": "3d",            # "3d" | "svg"
     "robot_blinking": True,
     "robot_hover": True,
     "robot_scale": 1.0,
@@ -69,6 +82,36 @@ CONFIG = {
     "memory_db": os.path.join(BASE_DIR, "data", "memory.db"),
     "memory_facts_limit": 15,
     "microphone": "default",
+    # ---- Skydive v3 Computer-Use & Safety Flags ----------------------------
+    "execution_mode": "background",    # "dry-run" | "background" | "drive" | "guide"
+    "drive_consent": False,
+    "capture_exclude_hud": True,
+    "capture_exclude_fallback_hide": True,
+    "driver_backend": "auto",          # "auto" | "rust" | "python"
+    "driver_prewarm": True,
+    "driver_enable_hooks": True,
+    "confirm_timeout_s": 30,
+    "computer_use_max_steps": 20,
+    "computer_use_timeout_s": 90.0,
+    "verify_os_enabled": True,
+    "decider_backend": "local",        # "local" | "structured"
+    "computer_use_log": os.path.join(BASE_DIR, "logs", "computer_use.jsonl"),
+    "app_notes_enabled": True,
+    "routines_enabled": True,
+    "stt_early": "auto",               # "auto" (local STT only) | "on" | "off"
+    "whisper_local_url": "http://127.0.0.1:8178/inference",
+    "onnx_asr_model": "whisper-base",
+    "echo_gate_enabled": True,
+    "live_model": "gemini-2.5-flash-native-audio-preview-09-2025",
+    "live_video_fps": 1.0,
+    "double_space_live_toggle": False,
+    "local_ocr_enabled": True,
+    "pointer_grounder_backend": "auto",  # "none" | "auto" | "dexter" | "openai-grounding" | "gemini-flash-point"
+    "pointer_grounder_url": "",
+    "pointer_grounder_model": "gemini-3.5-flash",
+    "pointer_grounder_jpeg_quality": 50,
+    "pointer_grounder_max_edge": 1280,
+    "mcp_servers": {},
 }
 
 _SECRET_CONFIG_KEYS = {
@@ -76,6 +119,11 @@ _SECRET_CONFIG_KEYS = {
     "groq_api_key",
     "openrouter_api_key",
     "xai_api_key",
+    "openai_api_key",
+    "anthropic_api_key",
+    "deepseek_api_key",
+    "mcp_bearer_token",
+    "driver_token",
     "api_key",
     "telegram_bot_token",
     "email_password",
@@ -154,7 +202,7 @@ def save_config_file(updates: dict) -> bool:
 
 
 def save_env_secrets(env_updates: dict) -> bool:
-    """Update os.environ and atomically persist non-empty API secrets to .env."""
+    """Update os.environ and persist secrets via Windows DPAPI (falling back to .env if unavailable)."""
     if not isinstance(env_updates, dict) or not env_updates:
         return True
     clean_updates = {
@@ -166,6 +214,8 @@ def save_env_secrets(env_updates: dict) -> bool:
         return True
     for k, v in clean_updates.items():
         os.environ[k] = v
+    if store_dpapi_secrets(clean_updates, path=_dpapi_secrets_path()):
+        return True
     env_path = os.path.join(BASE_DIR, ".env")
     try:
         existing_lines = []
@@ -198,7 +248,7 @@ def save_env_secrets(env_updates: dict) -> bool:
 L = {
     "greeting": "হুকুম করো আকা! চেরাগের জ্বীন তোমার জিনি এক চুটকিতে হাজির—বলো আজ আমার মালিকের জন্য কী জাদু দেখাব?",
     "farewell": "যে হুকুম আকা, তোমার জিনি এখন চেরাগের ভেতর একটু বিশ্রাম নিচ্ছে। দরকার হলেই শুধু ডাক দেবে—এক ফুৎকারে হাজির হয়ে যাব!",
-    "confirm": "সত্যিই এটা করে ফেলব তো আকা? তুমি শুধু মুখে 'হ্যাঁ' বলো, তোমার জিনি এক চুটকিতে তামিল করছে!",
+    "confirm": "এটা আসলেই করব তো আকা? তুমি শুধু মুখে 'হ্যাঁ' বলো, তোমার জিনি এক চুটকিতে তামিল করছে!",
     "cancelled": "যে হুকুম আকা! আমার মালিকের কথার ওপরে তো আর কোনো কথা চলে না, এক্ষুনি বাতিল করে দিলাম।",
     "not_understood": "মাফ করো আকা, তোমার জিনির কানে কথাটা ঠিকমতো পৌঁছায়নি। আরেকবার একটু বলবে কি?",
     "sorry": "দুঃখিত আকা, জিনির জাদুমন্ত্রে হঠাৎ একটু জট লেগে গেছে! একটু পরেই আবার হুকুম করো না?",

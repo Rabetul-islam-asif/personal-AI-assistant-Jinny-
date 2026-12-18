@@ -10,7 +10,7 @@
       "google/gemma-4-26b-a4b-it:free",
       "google/gemma-4-31b-it:free"
     ],
-    "last_healed": "2026-11-14T18:49:59.819606+00:00"
+    "last_healed": "2026-12-18T19:54:57.171692+00:00"
   },
   "groq": {
     "chat": "qwen/qwen3.8-27b",
@@ -18,7 +18,7 @@
     "fallback_candidates": [
       "qwen/qwen3.8-27b"
     ],
-    "last_healed": "2026-11-14T18:49:59.389806+00:00"
+    "last_healed": "2026-12-18T19:54:56.827542+00:00"
   },
   "gemini": {
     "vision": "gemini-3.5-flash-lite",

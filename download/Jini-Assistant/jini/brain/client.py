@@ -20,6 +20,8 @@ def genai_client():
     global _client, _client_cached_key
     with _client_lock:
         current_key = os.environ.get("GEMINI_API_KEY")
+        if not current_key:
+            return None
         if _client is None or _client_cached_key != current_key:
             if genai is None:
                 return None
@@ -35,8 +37,10 @@ def genai_client():
 
 
 def brain_available():
-    """Check if Gemini SDK is installed and an API key is present."""
-    return genai is not None and bool(os.environ.get("GEMINI_API_KEY"))
+    """Check if any cloud AI provider key is configured."""
+    gemini_ready = genai is not None and bool(os.environ.get("GEMINI_API_KEY"))
+    multi_ready = bool(os.environ.get("GROQ_API_KEY") or os.environ.get("OPENROUTER_API_KEY"))
+    return gemini_ready or multi_ready
 
 
 def disable_afc():

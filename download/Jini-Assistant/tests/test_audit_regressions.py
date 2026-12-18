@@ -245,3 +245,45 @@ def test_groq_primary_routing_and_gemini_3_5_upgrade():
     polished = polish_jini_reply(raw)
     assert "জিনিস" not in polished
     assert "আরে আকা, তোমার জিনি ঠিকঠাক আছে, শুধু তোমার খবর জানতে উন্মুখ হয়ে পড়ে আছি!" == polished
+
+
+def test_window_drag_resize_and_button_isolation():
+    import os
+
+    from jini.ui.bridge import JiniBridge
+
+    bridge = JiniBridge()
+    for method in (
+        "start_drag",
+        "drag_step",
+        "end_drag",
+        "start_resize",
+        "resize_step",
+        "end_resize",
+        "resize_window",
+        "get_window_bounds",
+        "toggle_size",
+        "minimize",
+    ):
+        assert hasattr(bridge, method), f"Missing JiniBridge.{method}"
+
+    # Verify 8-direction resize geometry clamping
+    nx, ny, nw, nh = bridge._compute_resized_rect(
+        "se", 100, 100, 470, 620, 80, 90, 320, 420, 1600, 950
+    )
+    assert (nx, ny, nw, nh) == (100, 100, 550, 710)
+
+    nx_nw, ny_nw, nw_nw, nh_nw = bridge._compute_resized_rect(
+        "nw", 200, 200, 470, 620, -40, -50, 320, 420, 1600, 950
+    )
+    assert (nx_nw, ny_nw, nw_nw, nh_nw) == (160, 150, 510, 670)
+
+    overlay_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "overlay.html"
+    )
+    with open(overlay_path, "r", encoding="utf-8") as f:
+        html = f.read()
+
+    assert "startResize" in html
+    assert "id=\"resize-grip\"" in html
+    assert "onmousedown=\"event.stopPropagation()\"" in html

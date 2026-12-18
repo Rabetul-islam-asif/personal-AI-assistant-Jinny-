@@ -9,6 +9,7 @@ try:
 except Exception:
     sr = None
 
+from jini.audio.stt import resolve_microphone_index
 from jini.core.config import CONFIG
 from jini.core.logging_setup import log
 
@@ -65,38 +66,49 @@ class LocalWake:
                 "is dropped into models/")
 
     def wait(self, stop_event=None):
-        try:
-            import speech_recognition as sr_mod
-            pa_mod = sr_mod.Microphone.get_pyaudio()
-            audio = pa_mod.PyAudio()
-        except Exception:
-            import pyaudio
-            audio = pyaudio.PyAudio()
-        try:
-            import numpy as np
-        except Exception:
-            np = None
+        while not (stop_event and stop_event.is_set()):
+            active_mic_name = CONFIG.get("microphone", "default")
+            mic_idx = resolve_microphone_index(active_mic_name)
+            try:
+                import speech_recognition as sr_mod
+                pa_mod = sr_mod.Microphone.get_pyaudio()
+                audio = pa_mod.PyAudio()
+            except Exception:
+                import pyaudio
+                audio = pyaudio.PyAudio()
+            try:
+                import numpy as np
+            except Exception:
+                np = None
 
-        stream = audio.open(format=1, channels=1, rate=16000,
-                            input=True, frames_per_buffer=1280)
-        try:
-            while not (stop_event and stop_event.is_set()):
-                chunk = stream.read(1280, exception_on_overflow=False)
-                pcm = np.frombuffer(chunk, dtype=np.int16) if np is not None else chunk
-                if self.model.predict(pcm).get(self.label, 0) >= CONFIG["wake_threshold"]:
-                    self.model.reset()
-                    log(f"wake detected locally: {self.label}")
-                    return
-        finally:
+            open_kwargs = dict(format=1, channels=1, rate=16000, input=True, frames_per_buffer=1280)
+            if mic_idx is not None:
+                try:
+                    stream = audio.open(**open_kwargs, input_device_index=mic_idx)
+                except Exception:
+                    stream = audio.open(**open_kwargs)
+            else:
+                stream = audio.open(**open_kwargs)
             try:
-                stream.stop_stream()
-                stream.close()
-            except Exception:
-                pass
-            try:
-                audio.terminate()
-            except Exception:
-                pass
+                while not (stop_event and stop_event.is_set()):
+                    if CONFIG.get("microphone", "default") != active_mic_name:
+                        break
+                    chunk = stream.read(1280, exception_on_overflow=False)
+                    pcm = np.frombuffer(chunk, dtype=np.int16) if np is not None else chunk
+                    if self.model.predict(pcm).get(self.label, 0) >= CONFIG["wake_threshold"]:
+                        self.model.reset()
+                        log(f"wake detected locally: {self.label}")
+                        return
+            finally:
+                try:
+                    stream.stop_stream()
+                    stream.close()
+                except Exception:
+                    pass
+                try:
+                    audio.terminate()
+                except Exception:
+                    pass
 
 
 def build_wake(rec, mic, mic_lock=None, session_active=None):

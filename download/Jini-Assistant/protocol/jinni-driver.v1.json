@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:jinni:driver:v1",
+  "title": "Jinni Desktop Driver Wire Protocol v1",
+  "description": "Local loopback WebSocket protocol separating the Python 3.13 Brain from the Windows Native Driver (Rust or Pure-Python fallback).",
+  "x-version": 1,
+  "x-endpoint": {
+    "path": "/v1/driver",
+    "host": "127.0.0.1",
+    "lock_file": "~/.jinni/driver.lock.json"
+  },
+  "x-media": {
+    "header_struct": ">BdI",
+    "header_bytes": 13,
+    "fields": ["kind:uint8", "ts:float64", "seq:uint32"],
+    "kinds": {
+      "1": {"name": "screen_frame", "payload": "JPEG"},
+      "2": {"name": "roi_delta", "payload": "JPEG"}
+    }
+  },
+  "x-auth": {
+    "scheme": "HMAC-SHA256",
+    "domain": "jinni driver\\n",
+    "message": "owner_proof = hex(HMAC-SHA256(driver_token, 'jinni driver\\n' + owner_nonce))"
+  },
+  "x-modes": ["dry-run", "background", "drive", "guide"],
+  "x-errors": [
+    "stale_target",
+    "element_disabled",
+    "no_target_app",
+    "off_target_window",
+    "password_protected",
+    "bad_command",
+    "hooks_lost",
+    "unauthorized"
+  ],
+  "type": "object",
+  "required": ["id", "type", "ts", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "type": {
+      "enum": [
+        "session.init",
+        "session.ready",
+        "capture.snapshot",
+        "capture.frame.meta",
+        "ax.refresh",
+        "ax.elements",
+        "cursor.get",
+        "command.exec",
+        "command.result",
+        "overlay.draw",
+        "overlay.clear",
+        "input.release_all",
+        "hook.event",
+        "driver.shutdown",
+        "error"
+      ]
+    },
+    "ts": {"type": "number", "minimum": 0},
+    "data": {"type": "object"}
+  }
+}

@@ -35,3 +35,6 @@ config.json
 download/Jini-Assistant/config.json
 *.db
 download/Jini-Assistant/data/*.db
+download/Jini-Assistant/native/**/target/
+download/Jini-Assistant/native/jinni-shell/dist/
+references/
