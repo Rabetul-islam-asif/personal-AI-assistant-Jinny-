@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import collections.abc
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from jini.computer_use.app_notes import AppNotesManager
 from jini.computer_use.decider import LocalHeuristicDecider, make_gate_decider
@@ -16,8 +17,8 @@ from jini.computer_use.verify_os import HybridVerifier, OsPredicate, VerifyResul
 from jini.core.config import CONFIG
 from jini.core.telemetry import ActionTiming, JsonlTelemetryLogger, SessionClock
 from jini.desktop.commands import POINTER_VERBS, Command, parse_command
-from jini.desktop.driver_base import CommandResult, DesktopDriver, pixel_to_norm
-from jini.desktop.elements import AxElement, AxElementTable
+from jini.desktop.driver_base import CommandResult, DesktopDriver, OverlayShape, pixel_to_norm
+from jini.desktop.elements import TEXT_ROLES, AxElement, AxElementTable
 from jini.desktop.frame_ring import Frame
 from jini.desktop.motion import drive_eased_move
 from jini.safety.gate import ConfirmRegistry, GateVerdict, PendingConfirmation, SafetyGate
@@ -54,21 +55,70 @@ class LoopResult:
 _pixel_to_norm = pixel_to_norm
 
 
-def _normalize_planner_output(raw: Any) -> Tuple[List[Any], Optional[OsPredicate], str, bool]:
+def _normalize_planner_output(raw: Any) -> Tuple[Iterable[Any], Optional[OsPredicate], str, bool, bool]:
     predicate: Optional[OsPredicate] = None
     summary = ""
     done_flag = False
     if raw is None:
-        return [], None, "", True
+        return [], None, "", True, False
     if isinstance(raw, dict):
-        cmds = list(raw.get("commands") or ())
+        cmds = raw.get("commands")
+        if cmds is None:
+            cmds = ()
         predicate = raw.get("predicate")
         summary = str(raw.get("summary") or raw.get("reply") or "")
         done_flag = bool(raw.get("done", False))
-        return cmds, predicate, summary, done_flag
+        is_stream = isinstance(cmds, collections.abc.Iterator)
+        return (cmds if is_stream else list(cmds)), predicate, summary, done_flag, is_stream
+    if isinstance(raw, collections.abc.Iterator):
+        return raw, None, "", False, True
     if isinstance(raw, (list, tuple)):
-        return list(raw), None, "", False
-    return [raw], None, "", False
+        return list(raw), None, "", False, False
+    return [raw], None, "", False, False
+
+
+def _focus_matches(expected: Tuple[int, str, str, str], el: AxElement) -> bool:
+    exp_hwnd, exp_role, exp_name, exp_aid = expected
+    if exp_hwnd and el.hwnd and el.hwnd != exp_hwnd:
+        return False
+    if exp_role and el.role and el.role != exp_role:
+        return False
+    if exp_aid and el.automation_id:
+        return el.automation_id == exp_aid
+    if exp_name and el.name:
+        en = exp_name.strip().lower()
+        cn = el.name.strip().lower()
+        return en == cn or en in cn or cn in en
+    return True
+
+
+def check_typing_focus(
+    driver: DesktopDriver,
+    *,
+    expected_hwnd: int = 0,
+    expected_focus: Optional[Tuple[int, str, str, str]] = None,
+    ax_table: Optional[AxElementTable] = None,
+) -> Optional[Tuple[str, str]]:
+    """Return `(error_code, reason)` when window/pane focus drifted before physical `type`, else None."""
+    try:
+        cur_win = driver.active_window()
+    except Exception:
+        cur_win = None
+    if expected_hwnd and cur_win is not None and cur_win.hwnd and int(cur_win.hwnd) != int(expected_hwnd):
+        lbl = cur_win.title or cur_win.process_name or f"hwnd={cur_win.hwnd}"
+        return "focus_changed", f"Focus drifted to '{lbl}' before typing; aborted to avoid misdirected input"
+
+    if ax_table is None:
+        return None
+    focused_els = [el for el in ax_table if getattr(el, "has_focus", False)]
+    if not focused_els:
+        return None
+    if any(el.is_password for el in focused_els):
+        return "password_protected", "Password field has keyboard focus; refusing to type"
+    if expected_focus is not None and not any(_focus_matches(expected_focus, el) for el in focused_els):
+        cur_lbl = focused_els[0].name or focused_els[0].role or "unknown"
+        return "focus_changed", f"Focused control changed to '{cur_lbl}' before typing; aborted"
+    return None
 
 
 class ComputerUseLoop:
@@ -245,6 +295,9 @@ class ComputerUseLoop:
                 )
 
             history_notes: List[Dict[str, Any]] = []
+            last_frame_digest: Optional[str] = None
+            last_active_hwnd: int = 0
+            expected_focus: Optional[Tuple[int, str, str, str]] = None
             for step_num in range(1, max(1, self.max_steps) + 1):
                 if self.kill_switch.aborted:
                     aborted_reason = self.kill_switch.reason or "killswitch"
@@ -255,8 +308,17 @@ class ComputerUseLoop:
 
                 frame = self.driver.capture_snapshot(target_app=target_app, exclude_hwnds=exclude_hwnds)
                 frame_t = clock.now()
+                cur_digest = getattr(frame, "digest", None)
+                frame_changed = (last_frame_digest is None) or (cur_digest != last_frame_digest)
+                last_frame_digest = cur_digest
                 ax_table = self.driver.read_ax_tree(target_app=target_app)
                 active_app = frame.active_window_title or (target_app or "")
+                if not last_active_hwnd:
+                    try:
+                        aw0 = self.driver.active_window()
+                        last_active_hwnd = int(aw0.hwnd) if aw0 is not None else 0
+                    except Exception:
+                        pass
                 notes_block = ""
                 if self.app_notes is not None and CONFIG.get("app_notes_enabled", True):
                     notes_block = self.app_notes.format_for_context(
@@ -272,6 +334,7 @@ class ComputerUseLoop:
                         "step": step_num,
                         "mode": active_mode.value,
                         "frame": frame,
+                        "frame_changed": frame_changed,
                         "ax_table": ax_table,
                         "app_notes": notes_block,
                         "journal": journal_block,
@@ -279,18 +342,21 @@ class ComputerUseLoop:
                     }
                 )
                 headers_t = clock.now()
-                raw_cmds, predicate, turn_summary, turn_done = _normalize_planner_output(raw_plan)
+                raw_cmds, predicate, turn_summary, turn_done, is_stream = _normalize_planner_output(raw_plan)
                 if turn_summary:
                     summary = turn_summary
 
-                if not raw_cmds:
+                if not is_stream and not raw_cmds:
                     if turn_done:
                         break
                     aborted_reason = "empty_plan"
                     break
 
                 completed_turn = False
+                saw_any_cmd = False
+                total_cmds = None if is_stream else len(raw_cmds)  # type: ignore[arg-type]
                 for cmd_pos, raw_cmd in enumerate(raw_cmds):
+                    saw_any_cmd = True
                     if self.kill_switch.aborted:
                         aborted_reason = self.kill_switch.reason or "killswitch"
                         break
@@ -334,12 +400,27 @@ class ComputerUseLoop:
                         )
                         break
 
+                    # Optimistic target feedback while SafetyGate evaluates
+                    drew_target_cue = False
+                    if target_el is not None and resolved_cmd.mutating:
+                        try:
+                            cx, cy = target_el.center
+                            self.driver.draw_overlay([OverlayShape(kind="circle", point=(cx, cy), radius=18, color="#00f0ff")])
+                            drew_target_cue = True
+                        except Exception:
+                            pass
+
                     decision = self.safety_gate.evaluate(
                         resolved_cmd,
                         mode=active_mode,
                         target_el=target_el,
                     )
                     if decision.verdict == GateVerdict.DENY:
+                        if drew_target_cue:
+                            try:
+                                self.driver.clear_overlay()
+                            except Exception:
+                                pass
                         aborted_reason = decision.reason
                         records.append(
                             StepRecord(
@@ -393,12 +474,51 @@ class ComputerUseLoop:
                                 aborted_reason = self.kill_switch.reason or "motion_aborted"
                                 break
 
+                    if resolved_cmd.verb == "type" and active_mode == ExecutionMode.DRIVE:
+                        check_ax = ax_table
+                        if cmd_pos > 0:
+                            try:
+                                check_ax = self.driver.read_ax_tree(target_app=target_app)
+                            except Exception:
+                                check_ax = ax_table
+                        focus_err = check_typing_focus(
+                            self.driver,
+                            expected_hwnd=last_active_hwnd,
+                            expected_focus=expected_focus,
+                            ax_table=check_ax,
+                        )
+                        if focus_err is not None:
+                            err_code, err_msg = focus_err
+                            if drew_target_cue:
+                                try:
+                                    self.driver.clear_overlay()
+                                except Exception:
+                                    pass
+                            aborted_reason = err_code
+                            records.append(
+                                StepRecord(
+                                    step=step_num,
+                                    command=resolved_cmd.verb,
+                                    gate_verdict="deny",
+                                    exec_ok=False,
+                                    exec_via="focus-guard",
+                                    note=err_msg,
+                                )
+                            )
+                            break
+
                     exec_res: CommandResult = self.driver.execute(
                         resolved_cmd,
                         mode=active_mode,
                         target_el=target_el,
                         ax_table=ax_table,
                     )
+                    if drew_target_cue:
+                        try:
+                            # Clear only static target cue so live ActionFx ripples/cursor/typing pills finish animating.
+                            self.driver.draw_overlay([])
+                        except Exception:
+                            pass
                     dispatched_t = clock.now()
                     if exec_res.ok and resolved_cmd.verb in POINTER_VERBS and active_mode == ExecutionMode.DRIVE:
                         tgt = resolved_cmd.args.get("target")
@@ -425,6 +545,28 @@ class ComputerUseLoop:
                         completed_turn = True
                         break
 
+                    if exec_res.ok and resolved_cmd.mutating:
+                        try:
+                            cur_win = self.driver.active_window()
+                            cur_hwnd = int(cur_win.hwnd) if cur_win is not None else 0
+                            if cur_hwnd and last_active_hwnd and cur_hwnd != last_active_hwnd:
+                                # New window spawned/focused (e.g. profile picker -> main browser): record handoff cleanly.
+                                if self.journal is not None:
+                                    self.journal.add(f"switched to {cur_win.title or cur_win.process_name}")
+                                last_frame_digest = None
+                                expected_focus = None
+                            if cur_hwnd:
+                                last_active_hwnd = cur_hwnd
+                            if resolved_cmd.verb in ("el_focus", "el_press", "click") and target_el is not None:
+                                if target_el.role in (TEXT_ROLES | {"document", "group", "window"}):
+                                    expected_focus = (
+                                        int(target_el.hwnd or last_active_hwnd),
+                                        target_el.role,
+                                        target_el.name,
+                                        target_el.automation_id,
+                                    )
+                        except Exception:
+                            pass
                     if recorder is not None and exec_res.ok:
                         recorder.acknowledge(resolved_cmd, target_el=target_el)
                     if self.journal is not None and exec_res.ok and resolved_cmd.mutating:
@@ -434,9 +576,10 @@ class ComputerUseLoop:
                     ver_res: Optional[VerifyResult] = None
                     app_response_t: Optional[float] = None
                     feedback_t: Optional[float] = None
-                    is_final_in_turn = (cmd_pos == len(raw_cmds) - 1)
+                    is_final_in_turn = (total_cmds is not None) and (cmd_pos == total_cmds - 1)
                     skip_heavy_verify = predicate is None and (
-                        resolved_cmd.verb in ("move", "scroll")
+                        resolved_cmd.verb in ("move", "scroll", "el_focus", "wait")
+                        or (is_stream and not finish_hint)
                         or (finish_hint and is_final_in_turn)
                         or (turn_done and is_final_in_turn and resolved_cmd.verb in POINTER_VERBS)
                     )
@@ -502,6 +645,12 @@ class ComputerUseLoop:
                             "verify": ver_res.verdict.value if ver_res else "skipped",
                         }
                     )
+
+                if not saw_any_cmd and is_stream:
+                    if turn_done:
+                        break
+                    aborted_reason = "empty_plan"
+                    break
 
                 if aborted_reason or completed_turn or turn_done:
                     break

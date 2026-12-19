@@ -1,7 +1,8 @@
-"""Local $0 OCR text grounding fallback (Tesseract TSV or built-in Windows WinRT OcrEngine)."""
+"""Local $0 OCR text grounding fallback: Tesseract TSV or warm persistent WinRT OcrEngine worker."""
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import re
@@ -9,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence, Tuple
 
@@ -18,6 +21,9 @@ try:
     from PIL import Image
 except Exception:
     Image = None
+
+DEFAULT_OCR_TIMEOUT_S = 0.7
+DEFAULT_OCR_IDLE_S = 120.0
 
 
 @dataclass(frozen=True)
@@ -69,8 +75,7 @@ def _run_tesseract_ocr(png_path: str, timeout_s: float = 5.0) -> List[OcrWord]:
     if proc.returncode != 0 or not proc.stdout:
         return []
     words: List[OcrWord] = []
-    lines = proc.stdout.splitlines()
-    for line in lines[1:]:
+    for line in proc.stdout.splitlines()[1:]:
         parts = line.split("\t")
         if len(parts) < 12:
             continue
@@ -88,90 +93,276 @@ def _run_tesseract_ocr(png_path: str, timeout_s: float = 5.0) -> List[OcrWord]:
     return words
 
 
-_WINRT_OCR_PS = r"""
-param([string]$ImgPath)
+_WINRT_WORKER_PS = r"""
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime] | Out-Null
 [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime] | Out-Null
 [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+})[0]
 function Await($WinRtTask, $ResultType) {
-    $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-        $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
-    })[0].MakeGenericMethod($ResultType)
-    $netTask = $asTask.Invoke($null, @($WinRtTask))
+    $netTask = $asTaskGeneric.MakeGenericMethod($ResultType).Invoke($null, @($WinRtTask))
     $netTask.Wait(-1) | Out-Null
     $netTask.Result
 }
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-if ($null -eq $engine) { Write-Output '[]'; exit 0 }
-$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($ImgPath)) ([Windows.Storage.StorageFile])
-$stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-$decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-$bmp = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-$res = Await ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
-$out = @()
-foreach ($ln in $res.Lines) {
-    foreach ($wd in $ln.Words) {
-        $r = $wd.BoundingRect
-        $out += @{ text = $wd.Text; x = [int][Math]::Round($r.X); y = [int][Math]::Round($r.Y); w = [int][Math]::Round($r.Width); h = [int][Math]::Round($r.Height) }
+[Console]::Out.WriteLine('{"ready":true}')
+[Console]::Out.Flush()
+while ($true) {
+    $line = [Console]::In.ReadLine()
+    if ($null -eq $line) { break }
+    $line = $line.Trim()
+    if (-not $line) { continue }
+    $req = $line | ConvertFrom-Json
+    $id = $req.id
+    $imgPath = [string]$req.path
+    try {
+        if ($null -eq $engine) {
+            $resp = @{ id = $id; words = @() }
+        } else {
+            $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($imgPath)) ([Windows.Storage.StorageFile])
+            $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+            $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+            $bmp = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+            $res = Await ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+            $out = @()
+            foreach ($ln in $res.Lines) {
+                foreach ($wd in $ln.Words) {
+                    $r = $wd.BoundingRect
+                    $cleanTxt = ($wd.Text -replace '[\x00-\x1f\x7f]', ' ').Trim()
+                    if ($cleanTxt) {
+                        $out += @{ text = $cleanTxt; x = [int][Math]::Round($r.X); y = [int][Math]::Round($r.Y); w = [int][Math]::Round($r.Width); h = [int][Math]::Round($r.Height) }
+                    }
+                }
+            }
+            $stream.Dispose()
+            $resp = @{ id = $id; words = @($out) }
+        }
+    } catch {
+        $resp = @{ id = $id; words = @(); error = $_.Exception.Message }
     }
+    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $resp -Compress -Depth 4))
+    [Console]::Out.Flush()
 }
-$stream.Dispose()
-ConvertTo-Json -InputObject @($out) -Compress
 """
 
 
-def _run_winrt_ocr(png_path: str, timeout_s: float = 8.0) -> List[OcrWord]:
-    if sys.platform != "win32":
-        return []
-    proc = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINRT_OCR_PS, "-ImgPath", png_path],
-        capture_output=True,
-        text=True,
-        timeout=timeout_s,
-        check=False,
-    )
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return []
-    raw = json.loads(proc.stdout.strip())
-    if isinstance(raw, dict):
-        raw = [raw]
-    if not isinstance(raw, list):
+def _parse_words(raw_words: object) -> List[OcrWord]:
+    if isinstance(raw_words, dict):
+        raw_words = [raw_words]
+    if not isinstance(raw_words, list):
         return []
     words: List[OcrWord] = []
-    for item in raw:
+    for item in raw_words:
         if not isinstance(item, dict):
             continue
         txt = str(item.get("text") or "").strip()
         if not txt:
             continue
-        x, y, w, h = int(item.get("x", 0)), int(item.get("y", 0)), int(item.get("w", 0)), int(item.get("h", 0))
+        x = int(item.get("x", 0))
+        y = int(item.get("y", 0))
+        w = int(item.get("w", 0))
+        h = int(item.get("h", 0))
         if w > 0 and h > 0:
             words.append(OcrWord(text=txt, x=x, y=y, w=w, h=h))
     return words
 
 
-def recognize_frame_words(frame: Frame, *, timeout_s: float = 8.0) -> List[OcrWord]:
-    """Extract word bounding boxes from `frame` via Tesseract TSV or Windows WinRT OCR."""
+class WinRtOcrWorker:
+    """Warm persistent PowerShell WinRT OCR worker (id-correlated, idle TTL, hard timeout)."""
+
+    def __init__(
+        self,
+        *,
+        idle_ttl_s: float = DEFAULT_OCR_IDLE_S,
+        timeout_s: float = DEFAULT_OCR_TIMEOUT_S,
+    ) -> None:
+        self._idle_ttl_s = max(5.0, float(idle_ttl_s))
+        self._timeout_s = max(0.1, float(timeout_s))
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._next_id = 0
+        self._idle_timer: Optional[threading.Timer] = None
+
+    @property
+    def is_alive(self) -> bool:
+        with self._lock:
+            return self._proc is not None and self._proc.poll() is None
+
+    def _cancel_idle_locked(self) -> None:
+        if self._idle_timer is not None:
+            self._idle_timer.cancel()
+            self._idle_timer = None
+
+    def _schedule_idle_locked(self) -> None:
+        self._cancel_idle_locked()
+        t = threading.Timer(self._idle_ttl_s, self.stop)
+        t.daemon = True
+        t.start()
+        self._idle_timer = t
+
+    def _kill_locked(self) -> None:
+        self._cancel_idle_locked()
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:
+                pass
+
+    def _read_line_timeout(self, proc: subprocess.Popen[str], timeout_s: float) -> Optional[str]:
+        result: List[Optional[str]] = [None]
+
+        def _reader() -> None:
+            try:
+                assert proc.stdout is not None
+                result[0] = proc.stdout.readline()
+            except Exception:
+                result[0] = None
+
+        thr = threading.Thread(target=_reader, daemon=True)
+        thr.start()
+        thr.join(timeout=timeout_s)
+        if thr.is_alive():
+            return None
+        return result[0]
+
+    def _ensure_started_locked(self) -> Optional[subprocess.Popen[str]]:
+        if sys.platform != "win32":
+            return None
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc
+        self._kill_locked()
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            proc = subprocess.Popen(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINRT_WORKER_PS],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=flags,
+            )
+            ready = self._read_line_timeout(proc, 4.0)
+            if not ready or '"ready":true' not in ready:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                return None
+            self._proc = proc
+            return proc
+        except Exception:
+            return None
+
+    def recognize(self, png_path: str, *, timeout_s: Optional[float] = None) -> List[OcrWord]:
+        eff_timeout = self._timeout_s if timeout_s is None else max(0.1, float(timeout_s))
+        with self._lock:
+            self._cancel_idle_locked()
+            proc = self._ensure_started_locked()
+            if proc is None or proc.stdin is None:
+                return []
+            self._next_id += 1
+            req_id = self._next_id
+            payload = json.dumps({"id": req_id, "path": png_path})
+            try:
+                proc.stdin.write(payload + "\n")
+                proc.stdin.flush()
+            except Exception:
+                self._kill_locked()
+                return []
+
+            raw_line = self._read_line_timeout(proc, eff_timeout)
+            if not raw_line:
+                # Timed out or pipe died: kill worker so later requests never stall behind stale work.
+                self._kill_locked()
+                return []
+            try:
+                resp = json.loads(raw_line.strip(), strict=False)
+            except Exception:
+                self._kill_locked()
+                return []
+            if resp.get("id") != req_id:
+                self._kill_locked()
+                return []
+            self._schedule_idle_locked()
+            return _parse_words(resp.get("words"))
+
+    def stop(self) -> None:
+        with self._lock:
+            self._kill_locked()
+
+
+_shared_worker = WinRtOcrWorker()
+atexit.register(_shared_worker.stop)
+
+# Short cache for repeated misses on the exact same unchanged frame digest.
+_miss_cache_lock = threading.Lock()
+_digest_misses: dict[str, int] = {}
+_word_cache: dict[str, List[OcrWord]] = {}
+
+
+def shutdown_ocr_worker() -> None:
+    """Stop the shared warm WinRT OCR worker cleanly."""
+    _shared_worker.stop()
+
+
+def recognize_frame_words(
+    frame: Frame,
+    *,
+    timeout_s: float = DEFAULT_OCR_TIMEOUT_S,
+    worker: Optional[WinRtOcrWorker] = None,
+) -> List[OcrWord]:
+    """Extract word bounding boxes from `frame` via Tesseract TSV or warm WinRT OCR worker."""
+    digest = str(getattr(frame, "digest", "") or "")
+    if digest:
+        with _miss_cache_lock:
+            if digest in _word_cache:
+                return list(_word_cache[digest])
+            if _digest_misses.get(digest, 0) >= 2:
+                return []
+
     png_path = ""
+    words: List[OcrWord] = []
     try:
         png_path = _write_frame_png(frame)
         if shutil.which("tesseract"):
-            words = _run_tesseract_ocr(png_path, timeout_s=min(5.0, timeout_s))
-            if words:
-                return words
-        if sys.platform == "win32":
-            return _run_winrt_ocr(png_path, timeout_s=timeout_s)
-        return []
+            words = _run_tesseract_ocr(png_path, timeout_s=min(2.0, max(0.2, timeout_s)))
+        if not words and sys.platform == "win32":
+            eff_worker = worker if worker is not None else _shared_worker
+            words = eff_worker.recognize(png_path, timeout_s=timeout_s)
     except Exception:
-        return []
+        words = []
     finally:
         if png_path and os.path.exists(png_path):
             try:
                 os.remove(png_path)
             except Exception:
                 pass
+
+    if digest:
+        with _miss_cache_lock:
+            if words:
+                if len(_word_cache) >= 8:
+                    _word_cache.pop(next(iter(_word_cache)))
+                _word_cache[digest] = list(words)
+                _digest_misses.pop(digest, None)
+            else:
+                if len(_digest_misses) >= 16:
+                    _digest_misses.pop(next(iter(_digest_misses)))
+                _digest_misses[digest] = _digest_misses.get(digest, 0) + 1
+    return words
 
 
 def find_text_center(query: str, words: Sequence[OcrWord]) -> Optional[Tuple[int, int]]:
@@ -180,7 +371,6 @@ def find_text_center(query: str, words: Sequence[OcrWord]) -> Optional[Tuple[int
     if not q_tokens or not words:
         return None
     normed = [_norm_tokens(w.text) for w in words]
-    # Flatten word tokens -> parent OcrWord index for multi-word phrase matching
     flat: List[Tuple[str, OcrWord]] = []
     for toks, wd in zip(normed, words):
         for tok in toks:
@@ -200,7 +390,6 @@ def find_text_center(query: str, words: Sequence[OcrWord]) -> Optional[Tuple[int
             break
 
     if best_span is None:
-        # Token prefix/exact best-hit fallback (requires >= 75% query token coverage)
         matched_words: List[OcrWord] = []
         for q_tok in q_tokens:
             hit = next(

@@ -50,7 +50,11 @@ class ClassroomManager:
         days_ahead,
     ):
         now = datetime.datetime(target_year, target_month, target_day)
-        limit = now + datetime.timedelta(days=days_ahead)
+        # days_ahead=0 means "due today" (through 23:59:59 local time), not midnight 00:00.
+        if int(days_ahead) <= 0:
+            limit = now.replace(hour=23, minute=59, second=59)
+        else:
+            limit = (now + datetime.timedelta(days=int(days_ahead))).replace(hour=23, minute=59, second=59)
         pending = []
 
         for cw in coursework_items:

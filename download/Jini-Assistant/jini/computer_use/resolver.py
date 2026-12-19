@@ -15,6 +15,15 @@ from jini.desktop.frame_ring import Frame
 BUTTON_LIKE_ROLES = frozenset(
     {"button", "checkbox", "radio", "link", "tab", "menuitem", "switch", "slider", "listitem"}
 )
+_GENERIC_LIST_ROLES = frozenset({"listitem", "row", "button", "link", "menuitem", "tab", "treeitem", "option"})
+_GENERIC_ORDINAL_NOUNS = frozenset(
+    {
+        "profile", "notification", "request", "item", "row", "card", "post",
+        "video", "result", "message", "chat", "option", "entry", "file",
+        "folder", "contact", "email", "mail", "track", "song", "icon", "tile",
+        "প্রোফাইল", "নোটিফিকেশন", "রিকোয়েস্ট", "আইটেম", "পোস্ট", "ভিডিও", "মেসেজ", "ফাইল",
+    }
+)
 ROLE_WORDS: Dict[str, Set[str]] = {
     "field": set(TEXT_ROLES),
     "box": set(TEXT_ROLES),
@@ -34,11 +43,11 @@ ROLE_WORDS: Dict[str, Set[str]] = {
     "লিংক": {"link"},
 }
 ORDINALS: Dict[str, int] = {
-    "first": 1, "1st": 1, "প্রথম": 1,
-    "second": 2, "2nd": 2, "দ্বিতীয়": 2, "দ্বিতীয়": 2,
-    "third": 3, "3rd": 3, "তৃতীয়": 3, "তৃতীয়": 3,
-    "fourth": 4, "4th": 4,
-    "fifth": 5, "5th": 5,
+    "first": 1, "1st": 1, "প্রথম": 1, "১ম": 1,
+    "second": 2, "2nd": 2, "দ্বিতীয়": 2, "দ্বিতীয়": 2, "২য়": 2, "২য়": 2,
+    "third": 3, "3rd": 3, "তৃতীয়": 3, "তৃতীয়": 3, "৩য়": 3, "৩য়": 3,
+    "fourth": 4, "4th": 4, "চতুর্থ": 4,
+    "fifth": 5, "5th": 5, "পঞ্চম": 5,
     "sixth": 6, "6th": 6,
     "seventh": 7, "7th": 7,
     "eighth": 8, "8th": 8,
@@ -54,6 +63,30 @@ STOP_WORDS = frozenset(
         "open", "press", "tap", "এটা", "ওটা", "ক্লিক", "করো",
     }
 )
+
+
+_CALC_TOKEN_SYNONYMS: Dict[str, Tuple[str, ...]] = {
+    "0": ("0", "zero", "num0button"),
+    "1": ("1", "one", "num1button"),
+    "2": ("2", "two", "num2button"),
+    "3": ("3", "three", "num3button"),
+    "4": ("4", "four", "num4button"),
+    "5": ("5", "five", "num5button"),
+    "6": ("6", "six", "num6button"),
+    "7": ("7", "seven", "num7button"),
+    "8": ("8", "eight", "num8button"),
+    "9": ("9", "nine", "num9button"),
+    "+": ("plus", "add", "plusbutton"),
+    "-": ("minus", "subtract", "minusbutton"),
+    "*": ("multiply", "times", "multiplybutton"),
+    "/": ("divide", "dividebutton"),
+    "=": ("equal", "equals", "equalbutton"),
+    "plus": ("plus", "add", "plusbutton"),
+    "minus": ("minus", "subtract", "minusbutton"),
+    "multiply": ("multiply", "times", "multiplybutton"),
+    "divide": ("divide", "dividebutton"),
+    "equal": ("equal", "equals", "equalbutton"),
+}
 
 
 def tokenize_target(text: str) -> List[str]:
@@ -109,11 +142,13 @@ def score_ax_element(
     if not content_tokens:
         score = 0.65 if roles else 0.0
     else:
-        hits = sum(
-            1
-            for tok in content_tokens
-            if tok in cw or any(c.startswith(tok) or tok.startswith(c) for c in cw if len(c) > 2)
-        )
+        def _token_hit(tok: str) -> bool:
+            if tok in cw or any(c.startswith(tok) or tok.startswith(c) for c in cw if len(c) > 2):
+                return True
+            syns = _CALC_TOKEN_SYNONYMS.get(tok)
+            return bool(syns and any(s in cw for s in syns))
+
+        hits = sum(1 for tok in content_tokens if _token_hit(tok))
         score = hits / float(len(content_tokens))
     if roles:
         score = score + 0.3 if el.role in roles else score * 0.5
@@ -148,6 +183,10 @@ def _score_ax_candidates(
 
 def _select_ordinal_candidate(ordinal: int, scored: List[Tuple[float, AxElement]], best: float) -> Optional[Tuple[AxElement, float]]:
     group = [(s, el) for s, el in scored if s >= best - 0.15]
+    # Popover / dialog layer priority: open menus/dialogs win over background page.
+    dialog_items = [(s, el) for s, el in group if el.in_dialog]
+    if dialog_items:
+        group = dialog_items
     role_counts: Dict[str, int] = {}
     for _, el in group:
         role_counts[el.role] = role_counts.get(el.role, 0) + 1
@@ -166,15 +205,23 @@ def _select_ordinal_candidate(ordinal: int, scored: List[Tuple[float, AxElement]
 
 def match_ax(target: str, ax_table: AxElementTable, *, threshold: float = 0.5) -> Optional[Tuple[AxElement, float]]:
     """Score live AxElementTable deterministically with role filtering, layer priority, and ordinals."""
-    _content, ordinal, scored = _score_ax_candidates(target, ax_table)
-    if not scored:
-        return None
-    best = scored[0][0]
-    if best < threshold:
-        return None
-    if ordinal is None:
-        return scored[0][1], best
-    return _select_ordinal_candidate(ordinal, scored, best)
+    content, ordinal, scored = _score_ax_candidates(target, ax_table)
+    if scored and scored[0][0] >= threshold:
+        best = scored[0][0]
+        if ordinal is None:
+            return scored[0][1], best
+        return _select_ordinal_candidate(ordinal, scored, best)
+    # Generic ordinal fallback (e.g. '2nd notification', '1st profile', '2nd file')
+    # only when content tokens are generic list nouns whose text isn't inside each row.
+    if ordinal is not None and content and all(t in _GENERIC_ORDINAL_NOUNS for t in content):
+        fallback = [
+            (0.65, el)
+            for el in ax_table
+            if el.enabled and not el.is_password and el.role in _GENERIC_LIST_ROLES and el.rect[2] > 0 and el.rect[3] > 0
+        ]
+        if fallback:
+            return _select_ordinal_candidate(ordinal, fallback, 0.65)
+    return None
 
 
 def match_ax_unambiguous(

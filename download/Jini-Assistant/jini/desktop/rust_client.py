@@ -106,6 +106,8 @@ class RustDesktopDriver(DesktopDriver):
         self._caps: Optional[DriverCapabilities] = None
         self._fallback: Optional[DesktopDriver] = None
         self._started = False
+        self._ax_cache: Optional[Tuple[Optional[str], float, AxElementTable]] = None
+        self._ax_cache_ttl_s = 0.15
 
     def _use_fallback(self, reason: str) -> bool:
         if not self._auto_fallback:
@@ -449,11 +451,16 @@ class RustDesktopDriver(DesktopDriver):
             dirty_box=dirty_tuple,
         )
 
-    def read_ax_tree(self, target_app: Optional[str] = None) -> AxElementTable:
+    def read_ax_tree(self, target_app: Optional[str] = None, *, force_refresh: bool = False) -> AxElementTable:
         self._ensure_started()
         if self._fallback is not None:
             return self._fallback.read_ax_tree(target_app=target_app)
         eff_target = target_app or self._default_target_app
+        now = time.monotonic()
+        if not force_refresh and self._ax_cache is not None:
+            cached_target, cached_ts, cached_table = self._ax_cache
+            if cached_target == eff_target and (now - cached_ts) < self._ax_cache_ttl_s:
+                return cached_table
         resp = self._rpc("ax.refresh", {"op": "tree", "target_app": eff_target})
         if resp.get("type") == "error":
             err = resp.get("data") or {}
@@ -475,9 +482,12 @@ class RustDesktopDriver(DesktopDriver):
                     hwnd=int(item.get("hwnd") or 0),
                     patterns=tuple(str(p) for p in (item.get("patterns") or ())),
                     value=str(item["value"]) if item.get("value") else None,
+                    has_focus=bool(item.get("has_focus", False)),
                 )
             )
-        return AxElementTable(els)
+        table = AxElementTable(els)
+        self._ax_cache = (eff_target, time.monotonic(), table)
+        return table
 
     def execute(
         self,
@@ -526,6 +536,8 @@ class RustDesktopDriver(DesktopDriver):
                 "target_app": target_app or self._default_target_app,
             },
         )
+        if cmd.mutating:
+            self._ax_cache = None
         d = resp.get("data") or {}
         return CommandResult(
             ok=bool(d.get("ok", False)),

@@ -27,7 +27,7 @@ use uuid::Uuid;
 use crate::capture::WinCapture;
 use crate::hooks::HookMonitor;
 use crate::input::WinInput;
-use crate::overlay::{OverlayManager, OverlayShape};
+use crate::overlay::{ActionFx, OverlayManager, OverlayShape};
 use crate::protocol::{
     Envelope, MEDIA_KIND_SCREEN_FRAME, compute_owner_proof, pack_media_frame, verify_owner_proof,
 };
@@ -120,6 +120,18 @@ fn spawn_os_actor(hooks_healthy: bool) -> mpsc::Sender<ActorCmd> {
                     }
                     ActorCmd::FocusWindow { title, reply } => {
                         let ok = probe::focus_window_by_title(&title);
+                        if ok {
+                            let wins = probe::list_windows();
+                            if let Some(w) = wins
+                                .iter()
+                                .find(|w| w.title.to_lowercase().contains(&title.to_lowercase()) || w.process_name.to_lowercase().contains(&title.to_lowercase()))
+                            {
+                                overlay.emit_fx(ActionFx::Focus {
+                                    bounds: w.bounds,
+                                    label: w.title.chars().take(36).collect(),
+                                });
+                            }
+                        }
                         let _ = reply.send(json!({"ok": ok}));
                     }
                     ActorCmd::Capabilities(reply) => {
@@ -185,7 +197,156 @@ fn spawn_os_actor(hooks_healthy: bool) -> mpsc::Sender<ActorCmd> {
                     } => {
                         let t0 = Instant::now();
                         let is_bg = mode == "background";
+                        let before_cur = crate::input::cursor_pixels();
+                        // Emit live pre-dispatch visualizers for Drive-mode moves/drags so the rounded black cursor
+                        // rides the exact same real OS mouse cursor device in real time.
+                        if !is_bg && mode == "drive" {
+                            match verb.as_str() {
+                                "move" => {
+                                    if let Some((px, py, _)) = inp.resolve_target_pixel(args.get("target")) {
+                                        let dur = args.get("ease_ms").and_then(|v| v.as_u64()).unwrap_or(140);
+                                        overlay.emit_fx(ActionFx::Move {
+                                            from: before_cur,
+                                            to: (px, py),
+                                            duration_ms: dur,
+                                            follow_os_cursor: true,
+                                        });
+                                    }
+                                }
+                                "drag" => {
+                                    if let (Some((sx, sy, _)), Some((ex, ey, _))) = (
+                                        inp.resolve_target_pixel(args.get("from_target").or_else(|| args.get("target"))),
+                                        inp.resolve_target_pixel(args.get("to_target").or_else(|| args.get("to"))),
+                                    ) {
+                                        let dur = args.get("ease_ms").and_then(|v| v.as_u64()).unwrap_or(240);
+                                        overlay.emit_fx(ActionFx::Drag {
+                                            from: (sx, sy),
+                                            to: (ex, ey),
+                                            duration_ms: dur,
+                                            follow_os_cursor: true,
+                                        });
+                                    }
+                                }
+                                "click" | "double" | "right_click" => {
+                                    if let Some((px, py, _)) = inp.resolve_target_pixel(args.get("target")) {
+                                        let btn = if verb == "right_click" {
+                                            "right"
+                                        } else {
+                                            args.get("button").and_then(|v| v.as_str()).unwrap_or("left")
+                                        };
+                                        let cnt = if verb == "double" {
+                                            2
+                                        } else {
+                                            args.get("count").and_then(|v| v.as_u64()).unwrap_or(1) as u32
+                                        };
+                                        overlay.emit_fx(ActionFx::Click {
+                                            from: before_cur,
+                                            to: (px, py),
+                                            button: btn.to_string(),
+                                            count: cnt,
+                                            follow_os_cursor: true,
+                                        });
+                                    }
+                                }
+                                "type" => {
+                                    let txt = args.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                                    overlay.emit_fx(ActionFx::Typing {
+                                        text: txt.to_string(),
+                                        at: Some(before_cur),
+                                        masked: false,
+                                    });
+                                }
+                                "press" => {
+                                    let keys: Vec<String> = args
+                                        .get("keys")
+                                        .and_then(|v| v.as_array())
+                                        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                                        .unwrap_or_default();
+                                    if !keys.is_empty() {
+                                        overlay.emit_fx(ActionFx::Keycap { keys });
+                                    }
+                                }
+                                "scroll" => {
+                                    let dy = args.get("dy").or_else(|| args.get("delta")).and_then(|v| v.as_i64()).unwrap_or(-3) as i32;
+                                    let dx = args.get("dx").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                                    let at = inp.resolve_target_pixel(args.get("target")).map(|(x, y, _)| (x, y)).unwrap_or(before_cur);
+                                    overlay.emit_fx(ActionFx::Scroll { at, dx, dy });
+                                }
+                                _ => {}
+                            }
+                        }
+
                         let res = exec_one(&verb, &args, &mode, is_bg, target_app.as_deref(), &mut ax, &mut inp);
+
+                        // Emit live visualizers for UIA actions (both Background & Drive) plus Background pointer/scroll actions.
+                        if res.is_ok() {
+                            match verb.as_str() {
+                                "el_press" => {
+                                    if let Some(idx) = target_el_index(&args)
+                                        && let Some((b, _)) = ax.node_bounds(idx)
+                                    {
+                                        let cx = b[0] + b[2].max(0) / 2;
+                                        let cy = b[1] + b[3].max(0) / 2;
+                                        overlay.emit_fx(ActionFx::Focus { bounds: b, label: String::new() });
+                                        overlay.emit_fx(ActionFx::Click {
+                                            from: before_cur,
+                                            to: (cx, cy),
+                                            button: "left".to_string(),
+                                            count: 1,
+                                            follow_os_cursor: false,
+                                        });
+                                    }
+                                }
+                                "el_focus" => {
+                                    if let Some(idx) = target_el_index(&args)
+                                        && let Some((b, _)) = ax.node_bounds(idx)
+                                    {
+                                        overlay.emit_fx(ActionFx::Focus { bounds: b, label: String::new() });
+                                    }
+                                }
+                                "el_type" => {
+                                    let txt = args.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                                    let (at, masked) = target_el_index(&args)
+                                        .and_then(|idx| ax.node_bounds(idx))
+                                        .map(|(b, pw)| (Some((b[0], b[1] + b[3].max(0))), pw))
+                                        .unwrap_or((None, false));
+                                    overlay.emit_fx(ActionFx::Typing {
+                                        text: txt.to_string(),
+                                        at,
+                                        masked,
+                                    });
+                                }
+                                "click" | "double" | "right_click" if is_bg => {
+                                    if let Some((px, py, _)) = inp.resolve_target_pixel(args.get("target")) {
+                                        let btn = if verb == "right_click" {
+                                            "right"
+                                        } else {
+                                            args.get("button").and_then(|v| v.as_str()).unwrap_or("left")
+                                        };
+                                        let cnt = if verb == "double" {
+                                            2
+                                        } else {
+                                            args.get("count").and_then(|v| v.as_u64()).unwrap_or(1) as u32
+                                        };
+                                        overlay.emit_fx(ActionFx::Click {
+                                            from: before_cur,
+                                            to: (px, py),
+                                            button: btn.to_string(),
+                                            count: cnt,
+                                            follow_os_cursor: false,
+                                        });
+                                    }
+                                }
+                                "scroll" if is_bg => {
+                                    let dy = args.get("dy").or_else(|| args.get("delta")).and_then(|v| v.as_i64()).unwrap_or(-3) as i32;
+                                    let dx = args.get("dx").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                                    let at = inp.resolve_target_pixel(args.get("target")).map(|(x, y, _)| (x, y)).unwrap_or(before_cur);
+                                    overlay.emit_fx(ActionFx::Scroll { at, dx, dy });
+                                }
+                                _ => {}
+                            }
+                        }
+
                         let elapsed = t0.elapsed().as_secs_f64() * 1000.0;
                         let out = match res {
                             Ok(via) => json!({

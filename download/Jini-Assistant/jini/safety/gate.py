@@ -129,6 +129,7 @@ _RISKY_LABEL_STEMS_EN = frozenset(
         "pay",
         "checkout",
         "publish",
+        "post",
         "grant",
         "revoke",
         "approve",
@@ -528,9 +529,9 @@ class SafetyGate:
                     tier=1,
                 )
 
-        # Tier 4 Floor check ahead of fast-path skip (floor never bypassed)
+        # Tier 4 Floor check ahead of fast-path skip (floor never bypassed; typing/focusing a composer draft stays allowed)
         candidate_labels = []
-        if target_el is not None:
+        if target_el is not None and cmd.verb not in ("el_type", "el_focus"):
             candidate_labels.extend([target_el.name, target_el.automation_id])
         if focused_el is not None and cmd.verb == "press" and set(cmd.args.get("keys", [])) & {"enter", "return", "space"}:
             candidate_labels.extend([focused_el.name, focused_el.automation_id])

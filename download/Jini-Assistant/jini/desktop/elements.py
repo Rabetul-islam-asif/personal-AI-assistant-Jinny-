@@ -48,6 +48,7 @@ class AxElement:
     hwnd: int = 0
     patterns: Tuple[str, ...] = ()
     value: Optional[str] = None
+    has_focus: bool = False
 
     def sanitized(self) -> "AxElement":
         """Strip any sensitive fields whenever is_password is True."""
@@ -65,6 +66,7 @@ class AxElement:
             hwnd=self.hwnd,
             patterns=(),
             value=None,
+            has_focus=self.has_focus,
         )
 
     @property
@@ -92,6 +94,8 @@ class AxElement:
         }
         if safe.value is not None and not safe.is_password:
             out["value"] = safe.value
+        if safe.has_focus:
+            out["has_focus"] = True
         return out
 
 

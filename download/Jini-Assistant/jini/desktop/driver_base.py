@@ -38,7 +38,7 @@ class WindowInfo:
 
 @dataclass(frozen=True)
 class OverlayShape:
-    kind: str  # "circle" | "box" | "arrow" | "step" | "label" | "clear"
+    kind: str  # "circle" | "box" | "arrow" | "step" | "label" | "cursor" | "ripple" | "drag" | "scroll" | "typing" | "keycap" | "clear"
     bounds: Optional[Tuple[int, int, int, int]] = None
     point: Optional[Tuple[int, int]] = None
     end_point: Optional[Tuple[int, int]] = None

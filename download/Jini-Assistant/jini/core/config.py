@@ -82,11 +82,13 @@ CONFIG = {
     "memory_db": os.path.join(BASE_DIR, "data", "memory.db"),
     "memory_facts_limit": 15,
     "microphone": "default",
-    # ---- Skydive v3 Computer-Use & Safety Flags ----------------------------
+    # ---- Computer-Use & Safety Flags ---------------------------------------
     "execution_mode": "background",    # "dry-run" | "background" | "drive" | "guide"
     "drive_consent": False,
     "capture_exclude_hud": True,
     "capture_exclude_fallback_hide": True,
+    "visualize_actions": True,
+    "cursor_style": "rounded_black",
     "driver_backend": "auto",          # "auto" | "rust" | "python"
     "driver_prewarm": True,
     "driver_enable_hooks": True,

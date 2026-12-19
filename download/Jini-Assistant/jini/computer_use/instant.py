@@ -86,6 +86,17 @@ _KEY_CHORD_ALIASES: Dict[str, str] = {
     "pgup": "pageup",
     "pgdn": "pagedown",
 }
+_MATH_BUTTON_WORDS: Dict[str, str] = {
+    "plus": "plus",
+    "add": "plus",
+    "minus": "minus",
+    "subtract": "minus",
+    "equals": "equals",
+    "equal": "equals",
+    "multiply": "multiply",
+    "times": "multiply",
+    "divide": "divide",
+}
 _VALID_SINGLE_KEY_RE = re.compile(
     r"^(?:[a-z0-9,./=\[\]-]|f(?:[1-9]|1[0-2])|space|enter|tab|escape|backspace|delete|home|end|left|right|up|down|pageup|pagedown|ctrl|alt|shift|win)$"
 )
@@ -467,9 +478,15 @@ def parse_instant_command(
 
     m_press = _PRESS_PREFIX_RE.match(raw)
     if m_press:
-        chord = normalize_key_chord(m_press.group(1).rstrip(".!?।\u0964 "))
+        raw_key = m_press.group(1).rstrip(".!?।\u0964 ").strip()
+        chord = normalize_key_chord(raw_key)
         if chord:
             return parse_command({"verb": "press", "args": {"keys": chord}})
+        math_btn = _MATH_BUTTON_WORDS.get(raw_key.lower())
+        if math_btn:
+            return parse_command(
+                {"verb": "click", "args": {"target": {"query": math_btn}, "button": "left", "count": 1}}
+            )
 
     if parse_shell_app_intent(text) is not None or parse_window_command(text) is not None:
         return None
@@ -583,7 +600,7 @@ def parse_instant_command(
             cleaned_q
             and cleaned_q.lower() not in _NON_TARGET_WORDS
             and not cleaned_q.startswith("#")
-            and not re.fullmatch(r"\d+(?:\.\d+)?(?:\s+\d+(?:\.\d+)?)?", cleaned_q)
+            and not re.fullmatch(r"\d+\.\d+|\d+(?:\.\d+)?\s+\d+(?:\.\d+)?", cleaned_q)
         ):
             spec = action_map.get(matched_action)
             if spec is not None:

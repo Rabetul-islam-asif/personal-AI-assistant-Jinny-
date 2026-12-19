@@ -118,19 +118,26 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
 
     youtube_triggers = ("গান", "song", "music", "ইউটিউব", "youtube", "ভিডিও", "video", "lofi", "মিউজিক")
     play_triggers = ("প্লে", "বাজাও", "চালাও", "শোনাও", "শোন", "play", "start", "খোলো", "open", "listen")
-    if any(w in t for w in ("ইউটিউব সং", "প্লে ইউটিউব সং", "play youtube song", "play a song", "play music", "play song", "গান বাজাও", "গান চালাও", "একটা গান")):
-        stops = {"একটা", "একটি", "থেকে", "গান", "প্লে", "করো", "কর", "বাজাও", "চালাও", "শোনাও", "শোন", "ইউটিউব", "ইউটিউবে", "তো", "দাও", "play", "a", "song", "music", "on", "youtube", "the", "সং"}
-        words = [w for w in t.split() if w not in stops]
+    def _extract_yt_query(raw_text: str) -> str:
+        # Remove only command/filler words first; keep descriptors like "love song" / "sad music" intact!
+        cmd_stops = {
+            "একটা", "একটি", "প্লে", "করো", "কর", "বাজাও", "চালাও", "শোনাও", "শোন",
+            "ইউটিউব", "ইউটিউবে", "থেকে", "তো", "দাও", "play", "a", "an", "on", "youtube",
+            "the", "in", "some", "please", "সং",
+        }
+        words = [w for w in raw_text.split() if w not in cmd_stops]
+        # Drop bare trailing media nouns only if no modifier remains (e.g. "play a song" -> default)
+        media_only = {"গান", "song", "songs", "music", "মিউজিক", "ভিডিও", "video"}
+        if not words or all(w in media_only for w in words):
+            return "popular bangla songs"
         clean_q = " ".join(words).strip()
-        query = clean_q if (clean_q and len(clean_q) > 2) else "popular bangla songs"
-        return {"action": "play_youtube", "query": query}
+        return clean_q if len(clean_q) > 2 else "popular bangla songs"
+
+    if any(w in t for w in ("ইউটিউব সং", "প্লে ইউটিউব সং", "play youtube song", "play a song", "play music", "play song", "গান বাজাও", "গান চালাও", "একটা গান")):
+        return {"action": "play_youtube", "query": _extract_yt_query(t)}
 
     if any(w in t for w in youtube_triggers) and any(w in t for w in play_triggers):
-        stops = {"একটা", "একটি", "থেকে", "গান", "প্লে", "করো", "কর", "বাজাও", "চালাও", "শোনাও", "শোন", "ইউটিউব", "ইউটিউবে", "তো", "দাও", "play", "a", "song", "music", "on", "youtube", "the", "সং"}
-        words = [w for w in t.split() if w not in stops]
-        clean_q = " ".join(words).strip()
-        query = clean_q if (clean_q and len(clean_q) > 2) else "popular bangla songs"
-        return {"action": "play_youtube", "query": query}
+        return {"action": "play_youtube", "query": _extract_yt_query(t)}
 
     # 2. Weather & Forecast
     if any(w in t for w in ("আবহাওয়া", "weather", "ওয়েদার", "বৃষ্টি", "rain", "তাপমাত্রা", "temperature", "forecast", "আবহাওয়া")):
@@ -150,8 +157,18 @@ def parse_offline_intent(text: str) -> Optional[Dict[str, Any]]:
     if any(w in t for w in ("আজকের সব আপডেট", "সব আপডেট", "ব্রিফিং", "briefing", "morning briefing", "today updates", "সারসংক্ষেপ", "আজকের সামারি", "today's briefing", "daily update")):
         return {"action": "get_briefing"}
 
-    # 4. Google Classroom Deadlines & Assignments
-    if any(w in t for w in ("অ্যাসাইনমেন্ট", "assignment", "ডেডলাইন", "deadline", "ক্লাসরুম", "classroom", "homework", "হোমওয়ার্ক")):
+    # 4. Google Classroom Deadlines & Assignments (do NOT hijack pure 'open google classroom' requests!)
+    _is_pure_open = (
+        any(w in t for w in ("open ", "launch ", "খোলো", "খুলুন", "চালু করো", "ওপেন করো"))
+        and not any(
+            w in t
+            for w in (
+                "অ্যাসাইনমেন্ট", "assignment", "ডেডলাইন", "deadline", "homework", "হোমওয়ার্ক", "হোমওয়ার্ক",
+                "due", "check", "notice", "নোটিশ", "today", "আজ", "কী", "আছে", "pending", "চেক",
+            )
+        )
+    )
+    if not _is_pure_open and any(w in t for w in ("অ্যাসাইনমেন্ট", "assignment", "ডেডলাইন", "deadline", "ক্লাসরুম", "classroom", "homework", "হোমওয়ার্ক")):
         return {"action": "get_deadlines"}
 
     # 5. University Class Schedule & Routine Changes
@@ -264,9 +281,20 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
     """
     action = intent.get("action")
 
-    # 1. YouTube & Music Playback
+    # 1. YouTube & Music Playback (prefer already-open YouTube PWA/tab or installed PWA before browser!)
     if action == "open_youtube":
         try:
+            import sys
+
+            ja = sys.modules.get("jini_assistant") or sys.modules.get("__main__")
+            opener = getattr(ja, "_open_app_or_site", None) if ja is not None else None
+            if callable(opener):
+                res_o = opener("youtube", "https://www.youtube.com")
+                if res_o.get("reused"):
+                    return "যে হুকুম আকা! খোলা ইউটিউব উইন্ডোটিই সামনে নিয়ে এসেছি।"
+                if res_o.get("launched_app"):
+                    return "যে হুকুম আকা! ইনস্টল করা ইউটিউব অ্যাপটি খুলে দিয়েছি।"
+                return "যে হুকুম আকা! ইউটিউব খুলে দিয়েছি।"
             webbrowser.open("https://www.youtube.com")
             return "যে হুকুম আকা! ইউটিউব খুলে দিয়েছি।"
         except Exception:
@@ -275,6 +303,15 @@ def execute_offline_intent(intent: Dict[str, Any]) -> str:
     if action == "play_youtube":
         query = intent.get("query", "popular bangla songs")
         try:
+            import sys
+
+            ja = sys.modules.get("jini_assistant") or sys.modules.get("__main__")
+            yt_fn = getattr(ja, "tool_play_youtube_video", None) if ja is not None else None
+            if callable(yt_fn):
+                res_y = yt_fn(query)
+                if res_y.get("reused_tab"):
+                    return f"যে হুকুম আকা! খোলা ইউটিউব উইন্ডোতেই '{query}' সার্চ করে দিলাম!"
+                return f"যে হুকুম আকা! ইউটিউবে আপনার জন্য {query} বাজাচ্ছি!"
             _play_youtube_async(query)
             return f"যে হুকুম আকা! ইউটিউবে আপনার জন্য {query} বাজাচ্ছি!"
         except Exception as e:

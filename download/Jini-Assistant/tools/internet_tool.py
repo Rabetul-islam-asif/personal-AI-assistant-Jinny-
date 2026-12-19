@@ -447,3 +447,192 @@ def tool_lookup_wikipedia(topic: str, language: str = "bn") -> Dict[str, Any]:
     উইকিপিডিয়া থেকে বাংলা বা ইংরেজিতে যেকোনো বিষয়ের তাৎক্ষণিক অথেনটিক সংজ্ঞা ও বিবরণ পাওয়ার টুল।
     """
     return lookup_wikipedia(topic=topic, language=language)
+
+
+_PRODUCT_STORES: Dict[str, Tuple[str, str]] = {
+    "daraz": ("Daraz", "daraz.com.bd"),
+    "startech": ("Star Tech", "startech.com.bd"),
+    "ryans": ("Ryans", "ryans.com"),
+    "pickaboo": ("Pickaboo", "pickaboo.com"),
+    "amazon": ("Amazon", "amazon.com"),
+}
+_PRICE_RE = re.compile(
+    r"(?:(৳|bdt|tk\.?|taka)\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(৳|bdt|tk\.?|taka)|(\$)\s*([\d,]+(?:\.\d{1,2})?))",
+    re.IGNORECASE,
+)
+
+
+def _extract_price(text: str) -> Tuple[str, float, str]:
+    m = _PRICE_RE.search(str(text or ""))
+    if not m:
+        return "", 0.0, ""
+    if m.group(1) and m.group(2):
+        raw_num = m.group(2).replace(",", "")
+        cur = "BDT"
+        disp = f"৳{m.group(2)}"
+    elif m.group(3) and m.group(4):
+        raw_num = m.group(3).replace(",", "")
+        cur = "BDT"
+        disp = f"৳{m.group(3)}"
+    elif m.group(5) and m.group(6):
+        raw_num = m.group(6).replace(",", "")
+        cur = "USD"
+        disp = f"${m.group(6)}"
+    else:
+        return "", 0.0, ""
+    try:
+        val = float(raw_num)
+    except ValueError:
+        return "", 0.0, ""
+    return disp, val, cur
+
+
+def _infer_store(url: str) -> str:
+    low = str(url or "").lower()
+    for _key, (label, dom) in _PRODUCT_STORES.items():
+        if dom in low:
+            return label
+    try:
+        host = urllib.parse.urlsplit(low).hostname or ""
+        return host.removeprefix("www.") or "Web"
+    except Exception:
+        return "Web"
+
+
+def search_products(
+    query: str,
+    *,
+    budget_bdt: int = 0,
+    store: str = "",
+    max_per_store: int = 3,
+    open_top: bool = False,
+    search_fn: Any = None,
+    open_url_fn: Any = None,
+) -> Dict[str, Any]:
+    """Hybrid BD-first product search (parallel DDGS store queries + optional browser open)."""
+    clean_q = (query or "").strip()
+    if not clean_q:
+        return {"status": "error", "message": "Product query cannot be empty", "products": []}
+
+    store_key = str(store or "").strip().lower()
+    if store_key in _PRODUCT_STORES:
+        targets = [_PRODUCT_STORES[store_key]]
+    else:
+        # BD-first default store mix; Amazon included when explicitly asked above.
+        targets = [
+            _PRODUCT_STORES["daraz"],
+            _PRODUCT_STORES["startech"],
+            _PRODUCT_STORES["ryans"],
+            _PRODUCT_STORES["pickaboo"],
+        ]
+
+    runner = search_fn or (lambda q_str, n: search_web(q_str, max_results=n).get("results", []))
+    queries = [(label, f"site:{dom} {clean_q}") for label, dom in targets]
+
+    collected: List[Dict[str, Any]] = []
+    seen_urls = set()
+
+    def _fetch(item):
+        label, q_str = item
+        try:
+            return label, list(runner(q_str, max_per_store) or [])
+        except Exception:
+            return label, []
+
+    with ThreadPoolExecutor(max_workers=min(4, len(queries))) as ex:
+        for store_label, rows in ex.map(_fetch, queries):
+            for r in rows:
+                url = str(r.get("url") or "").strip()
+                if not url or url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                title = _clean_text(r.get("title", ""))
+                snippet = _clean_text(r.get("snippet", ""))
+                price_text, price_num, currency = _extract_price(f"{title} {snippet}")
+                if budget_bdt > 0 and currency == "BDT" and price_num > float(budget_bdt):
+                    continue
+                collected.append(
+                    {
+                        "title": title,
+                        "store": _infer_store(url) or store_label,
+                        "price_text": price_text,
+                        "price_num": price_num,
+                        "currency": currency,
+                        "url": url,
+                        "snippet": snippet[:160],
+                    }
+                )
+
+    if not collected:
+        fallback_rows = runner(f"{clean_q} price in Bangladesh", 5) or []
+        for r in fallback_rows:
+            url = str(r.get("url") or "").strip()
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            title = _clean_text(r.get("title", ""))
+            snippet = _clean_text(r.get("snippet", ""))
+            price_text, price_num, currency = _extract_price(f"{title} {snippet}")
+            if budget_bdt > 0 and currency == "BDT" and price_num > float(budget_bdt):
+                continue
+            collected.append(
+                {
+                    "title": title,
+                    "store": _infer_store(url),
+                    "price_text": price_text,
+                    "price_num": price_num,
+                    "currency": currency,
+                    "url": url,
+                    "snippet": snippet[:160],
+                }
+            )
+
+    # Sort priced matches first (lowest price within budget), then unpriced matches.
+    collected.sort(key=lambda p: (0 if p["price_num"] > 0 else 1, p["price_num"] if p["price_num"] > 0 else 1e18))
+    top_items = collected[:8]
+
+    opened_url = ""
+    if open_top and top_items:
+        opened_url = top_items[0]["url"]
+        opener = open_url_fn
+        if opener is None:
+            import webbrowser
+
+            opener = webbrowser.open
+        try:
+            opener(opened_url)
+        except Exception:
+            opened_url = ""
+
+    if top_items:
+        lines = []
+        for item in top_items[:3]:
+            p_part = f" — {item['price_text']}" if item["price_text"] else ""
+            lines.append(f"{item['store']}: {item['title'][:60]}{p_part}")
+        budget_note = f" (বাজেট ৳{budget_bdt}-এর মধ্যে)" if budget_bdt > 0 else ""
+        summary_bn = f"আকা, '{clean_q}'{budget_note}-এর সেরা ফলাফল: " + "; ".join(lines) + "।"
+        if opened_url:
+            summary_bn += " প্রথম লিংকটি ব্রাউজারে খুলে দিয়েছি!"
+    else:
+        summary_bn = f"আকা, '{clean_q}'-এর জন্য সরাসরি কোনো প্রোডাক্ট ম্যাচ পাইনি।"
+
+    return {
+        "status": "success" if top_items else "empty",
+        "query": clean_q,
+        "budget_bdt": budget_bdt,
+        "store": store_key or "bd-default",
+        "count": len(top_items),
+        "products": top_items,
+        "opened_url": opened_url,
+        "summary_bn": summary_bn,
+    }
+
+
+def tool_search_products(
+    query: str,
+    budget_bdt: int = 0,
+    store: str = "",
+    open_top: bool = False,
+) -> Dict[str, Any]:
+    """Search BD-first online stores (Daraz, Star Tech, Ryans, Pickaboo, or Amazon) with optional budget & browser open."""
+    return search_products(query=query, budget_bdt=budget_bdt, store=store, open_top=open_top)

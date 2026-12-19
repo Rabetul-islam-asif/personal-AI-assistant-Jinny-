@@ -75,12 +75,15 @@ pub struct AxElementJson {
     pub pid: u32,
     pub is_password: bool,
     pub in_dialog: bool,
+    #[serde(default)]
+    pub has_focus: bool,
     pub automation_id: String,
     pub value: String,
     pub enabled: bool,
     pub patterns: Vec<String>,
 }
 
+const UIA_PROP_HAS_KEYBOARD_FOCUS: i32 = 30008;
 const UIA_PROP_IS_INVOKE_AVAIL: i32 = 30031;
 const UIA_PROP_IS_EXPAND_AVAIL: i32 = 30028;
 const UIA_PROP_IS_SELECTION_ITEM_AVAIL: i32 = 30036;
@@ -99,6 +102,7 @@ struct StoredNode {
     automation_id: String,
     bounds: [i32; 4],
     in_dialog: bool,
+    has_focus: bool,
     value: String,
     patterns: Vec<String>,
 }
@@ -169,6 +173,7 @@ impl WinAx {
             }
             let _ = cache.AddProperty(UIA_IsDialogPropertyId);
             for pid in [
+                UIA_PROP_HAS_KEYBOARD_FOCUS,
                 UIA_PROP_IS_INVOKE_AVAIL,
                 UIA_PROP_IS_EXPAND_AVAIL,
                 UIA_PROP_IS_SELECTION_ITEM_AVAIL,
@@ -243,6 +248,7 @@ impl WinAx {
             let modal = cached_bool(e, UIA_WindowIsModalPropertyId.0);
             let dialog = cached_bool(e, UIA_IsDialogPropertyId.0) || modal || (ct == control::WINDOW && cls == "#32770");
             let next_dialog = in_dialog_ctx || dialog;
+            let has_focus = cached_bool(e, UIA_PROP_HAS_KEYBOARD_FOCUS);
             let r = e.CachedBoundingRectangle().unwrap_or_default();
             let w = (r.right - r.left).max(0) as i32;
             let h = (r.bottom - r.top).max(0) as i32;
@@ -285,6 +291,7 @@ impl WinAx {
                     automation_id: aid,
                     bounds: [r.left as i32, r.top as i32, w, h],
                     in_dialog: next_dialog,
+                    has_focus,
                     value: val,
                     patterns,
                 });
@@ -380,6 +387,7 @@ impl WinAx {
                 pid: n.pid,
                 is_password: n.is_password,
                 in_dialog: n.in_dialog,
+                has_focus: n.has_focus,
                 automation_id: n.automation_id.clone(),
                 value: n.value.clone(),
                 enabled: n.is_enabled,
@@ -394,6 +402,12 @@ impl WinAx {
         self.nodes
             .get(index_1based.saturating_sub(1))
             .map(|n| (n.hwnd, n.is_password, n.is_enabled))
+    }
+
+    pub fn node_bounds(&self, index_1based: usize) -> Option<([i32; 4], bool)> {
+        self.nodes
+            .get(index_1based.saturating_sub(1))
+            .map(|n| (n.bounds, n.is_password))
     }
 
     pub fn el_focus(&self, index_1based: usize) -> Result<&'static str, &'static str> {

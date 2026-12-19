@@ -148,6 +148,300 @@ def clear_follow_ups() -> int:
         return n
 
 
+def _parse_quick_open_url(text: str) -> str | None:
+    """Match 0ms EN/BN website/URL open phrases (`'open classroom.google.com'`, `'দারাজ খোলো'`)."""
+    from jini.desktop.open_links import instant_link, link_error
+
+    raw = " ".join(str(text or "").strip().rstrip(".!?।\u0964").split())
+    if not raw:
+        return None
+    target = ""
+    m_en = re.fullmatch(r"(?:open|go\s+to|launch|visit)\s+(?:the\s+)?(.{1,200})", raw, re.IGNORECASE)
+    if m_en:
+        target = m_en.group(1).strip().strip("\"'")
+    else:
+        m_bn = re.fullmatch(r"(.{1,120}?)\s*(?:টা|এ)?\s*(?:খোলো|খুলুন|চালু\s*করো|ওপেন\s*করো)", raw)
+        if m_bn:
+            target = m_bn.group(1).strip().strip("\"'")
+    if not target:
+        return None
+    url = instant_link(target)
+    if not url:
+        return None
+    if link_error(url) is not None:
+        return None
+    if not url.lower().startswith(("http://", "https://")):
+        return None
+    return url
+
+
+def _open_url_instant(url: str, drv=None) -> dict:
+    """Open or reuse a browser tab or installed PWA for a safe https:// URL (Background mode, no Drive popup)."""
+    from jini.desktop.open_links import KNOWN_SITE_ALIASES
+    from jini.desktop.start_apps import launch_installed_app
+    from jini.desktop.window_control import find_site_window
+
+    try:
+        if drv is not None:
+            site_win = find_site_window(drv.list_windows(), url)
+            if site_win is not None and drv.focus_window(site_win.title):
+                get_action_journal().add(f"switched to {url}")
+                return {"ok": True, "url": url, "reused": True, "title": site_win.title}
+    except Exception:
+        pass
+    # Prefer installed desktop/PWA app (e.g. Brave YouTube PWA / Chrome Classroom PWA) when URL is a root homepage.
+    clean_u = str(url or "").strip().rstrip("/").lower()
+    for alias, alias_url in KNOWN_SITE_ALIASES.items():
+        if alias_url.rstrip("/").lower() == clean_u and alias.isascii():
+            launched = launch_installed_app(alias)
+            if launched is not None:
+                get_action_journal().add(f"opened app {launched.name}")
+                return {"ok": True, "url": url, "reused": False, "launched_app": launched.name, "is_pwa": launched.is_pwa}
+            break
+    try:
+        import webbrowser
+
+        webbrowser.open(url)
+        get_action_journal().add(f"opened {url}")
+        return {"ok": True, "url": url, "reused": False}
+    except Exception as exc:
+        return {"ok": False, "url": url, "error": str(exc)}
+
+
+def _open_app_or_site(app_name: str, fallback_url: str = "", drv=None) -> dict:
+    """Reuse open window/PWA/tab -> launch installed Store/PWA app -> fallback URL/AppOpener."""
+    from jini.desktop.start_apps import launch_installed_app
+    from jini.desktop.window_control import find_app_window, find_site_window, restore_and_focus_window
+
+    if drv is None:
+        try:
+            drv = get_desktop_driver()
+            drv.start()
+        except Exception:
+            drv = None
+    if drv is not None:
+        try:
+            wins = drv.list_windows()
+            app_win = find_app_window(wins, app_name)
+            if app_win is not None:
+                reused = restore_and_focus_window(app_name, drv) or (app_win if drv.focus_window(app_win.title) else None)
+                if reused is not None:
+                    get_action_journal().add(f"switched to {app_name}")
+                    return {"ok": True, "reused": True, "title": reused.title, "app": app_name}
+            if fallback_url:
+                site_win = find_site_window(wins, fallback_url)
+                if site_win is not None and drv.focus_window(site_win.title):
+                    get_action_journal().add(f"switched to {app_name}")
+                    return {"ok": True, "reused": True, "title": site_win.title, "app": app_name}
+        except Exception:
+            pass
+    launched = launch_installed_app(app_name)
+    if launched is not None:
+        get_action_journal().add(f"opened app {launched.name}")
+        return {"ok": True, "reused": False, "launched_app": launched.name, "is_pwa": launched.is_pwa, "app": app_name}
+    if fallback_url:
+        return _open_url_instant(fallback_url, drv)
+    return {"ok": False, "error": f"{app_name} not found"}
+
+
+def _parse_select_target_intent(text: str) -> str | None:
+    """Match universal EN/BN selection/click phrases (`'select 1st profile'`, `'click 2nd notification'`)."""
+    raw = " ".join(str(text or "").strip().rstrip(".!?।\u0964").split())
+    if not raw or len(raw) > 120:
+        return None
+    low = raw.lower()
+    # Let numbered-badge handler own `'click 7'` / `'click number 3'`.
+    if re.fullmatch(r"(?:click|tap|press)\s+(?:number\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)", low):
+        return None
+    # Skip explicit keyboard chords / mouse-at-pointer verbs already owned by instant.py.
+    if low in ("click", "double click", "right click", "select all"):
+        return None
+    m_en = re.fullmatch(r"(?:select|choose|pick|click|tap)(?:\s+(?:on|the))?\s+(.{2,80})", raw, re.IGNORECASE)
+    if m_en:
+        target = m_en.group(1).strip().strip("\"'")
+        if target and not re.match(r"^(?:all|none|this|that|it|here)$", target, re.IGNORECASE):
+            return target
+    m_bn = re.fullmatch(
+        r"(.{2,60}?)\s*(?:টা|টি|এ|তে)?\s*(?:সিলেক্ট\s*করো|সিলেক্ট\s*করুন|বেছে\s*নাও|বেছে\s*নিন|ক্লিক\s*করো|ক্লিক\s*করুন|চাপো)",
+        raw,
+    )
+    if m_bn:
+        cand = m_bn.group(1).strip().strip("\"'")
+        if not re.search(r"^(?:নম্বর|নাম্বার)\b|[\d০-৯]+\s*(?:নম্বর|নাম্বার)", cand):
+            return cand
+    return None
+
+
+def _try_instant_select_target(target: str, drv, *, speak=None, listen_once=None) -> str | None:
+    """Resolve `target` via HybridResolver (UIA ordinal/fuzzy -> warm OCR -> grounder) with SafetyGate."""
+    from jini.desktop.commands import parse_command
+    from jini.desktop.driver_base import pixel_to_norm
+    from jini.safety.gate import GateVerdict
+    from jini.safety.modes import ExecutionMode
+
+    resolver = _make_hybrid_resolver(drv)
+    ax_table = drv.read_ax_tree()
+    hit = resolver.resolve(target, ax_table=ax_table)
+    if hit is None:
+        return None
+
+    mm = get_mode_manager()
+    gate = get_safety_gate()
+    reg = get_confirm_registry()
+    el = ax_table.get(hit.element_index) if hit.element_index is not None else None
+    active_win = drv.active_window()
+    active_app = active_win.title if active_win is not None else ""
+
+    if el is not None:
+        cmd = parse_command({"verb": "el_press", "args": {"index": el.index}})
+        eff_mode = mm.mode
+    else:
+        nx, ny = pixel_to_norm(drv, hit.x, hit.y)
+        cmd = parse_command({"verb": "click", "args": {"target": {"norm": [nx, ny]}}})
+        eff_mode = mm.mode
+
+    dec = gate.evaluate(cmd, mode=eff_mode, target_el=el, active_app=active_app)
+    if dec.verdict == GateVerdict.DENY:
+        return f"আকা, নিরাপত্তার কারণে এটি ব্লক করা হয়েছে: {dec.reason}"
+    if dec.verdict == GateVerdict.CONFIRM:
+        pending = reg.create(
+            summary=f"select '{target}': {dec.reason}",
+            tier=dec.tier,
+            reason=dec.reason,
+            action_repr=f"{cmd.verb} {cmd.args}",
+        )
+        if not _confirm_via_hud(
+            pending,
+            speak=speak,
+            listen_once=listen_once,
+            voice_prompt=f"আকা, '{target}'-এ ক্লিক করার আগে অনুমতি চাই ({dec.reason})—'হ্যাঁ' বলুন অথবা Confirm চাপুন।",
+        ):
+            return f"আকা, এটি চালানোর আগে নিশ্চিত করতে হবে: {dec.reason}"
+
+    res = drv.execute(cmd, mode=eff_mode, target_el=el, ax_table=ax_table)
+    if res.ok:
+        get_action_journal().add(f"selected {target}")
+        return "হুকুম তামিল করেছি আকা!"
+    if el is None and eff_mode == ExecutionMode.BACKGROUND and res.error_code in ("requires_drive", "off_target_window"):
+        if _confirm_drive_escalation("মাউস ক্লিক নিয়ন্ত্রণ", res.message, speak=speak, listen_once=listen_once):
+            res2 = drv.execute(cmd, mode=ExecutionMode.DRIVE, target_el=el, ax_table=ax_table)
+            if res2.ok:
+                get_action_journal().add(f"selected {target}")
+                return "হুকুম তামিল করেছি আকা!"
+    return None
+
+
+def _parse_in_window_search_query(text: str) -> str | None:
+    """Match contextual follow-up `'search love song'` / `'love song সার্চ করো'` (not store/web searches)."""
+    raw = " ".join(str(text or "").strip().rstrip(".!?।\u0964").split())
+    if not raw or len(raw) > 160:
+        return None
+    low = raw.lower()
+    if any(
+        skip in low
+        for skip in (
+            "search online", "search web", "search product", "find product",
+            "on google", "in google", "on daraz", "on startech", "on amazon",
+            "on ryans", "on pickaboo", "new tab", "নতুন ট্যাব", "দারাজ", "স্টারটেক", "আমাজন",
+            "ইন্টারনেটে", "অনলাইনে", "দাম", "price",
+        )
+    ):
+        return None
+    m_en = re.fullmatch(r"(?:search(?:\s+for)?|find)\s+(.{1,100})", raw, re.IGNORECASE)
+    if m_en:
+        q = m_en.group(1).strip().strip("\"'")
+        if q and not re.match(r"^(?:the\s+)?(?:price|product|assignment|deadline|class|email|mail)\b", q, re.IGNORECASE):
+            return q
+    m_bn = re.fullmatch(r"(.{1,80}?)\s+(?:সার্চ\s*করো|সার্চ\s*করুন|খোঁজো|খুঁজে\s*দাও)", raw)
+    if m_bn:
+        return m_bn.group(1).strip().strip("\"'")
+    return None
+
+
+def _try_in_window_search(query: str, drv) -> dict | None:
+    """Search `query` right inside the already-open YouTube PWA/tab or active browser window (no extra tab!)."""
+    from jini.desktop.commands import parse_command
+    from jini.desktop.elements import TEXT_ROLES
+    from jini.desktop.window_control import find_site_window, is_browser_window
+    from jini.safety.modes import ExecutionMode
+
+    try:
+        wins = drv.list_windows()
+    except Exception:
+        return None
+    yt_win = find_site_window(wins, "https://www.youtube.com")
+    active = drv.active_window()
+    target_win = None
+    is_yt = False
+    if yt_win is not None and (active is None or active.hwnd == yt_win.hwnd or "jini" in (active.title or "").lower() or "youtube" in (active.title or "").lower()):
+        target_win = yt_win
+        is_yt = True
+    elif yt_win is not None and any("youtube" in w.lower() for w, _ in get_action_journal().recent()[-3:]):
+        target_win = yt_win
+        is_yt = True
+    elif active is not None and is_browser_window(active):
+        target_win = active
+        is_yt = "youtube" in (active.title or "").lower()
+
+    if target_win is None:
+        return None
+
+    try:
+        drv.focus_window(target_win.title)
+        ax = drv.read_ax_tree()
+        search_el = next(
+            (
+                el for el in ax
+                if el.enabled
+                and not el.is_password
+                and el.role in (TEXT_ROLES | {"searchfield", "combobox", "edit"})
+                and "search" in (el.name or "").lower()
+                and (not is_yt or "address" not in (el.name or "").lower())
+            ),
+            None,
+        )
+        if search_el is not None:
+            r_type = drv.execute(
+                parse_command({"verb": "el_type", "args": {"index": search_el.index, "text": query}}),
+                mode=ExecutionMode.BACKGROUND,
+                target_el=search_el,
+                ax_table=ax,
+            )
+            if r_type.ok:
+                search_btn = next(
+                    (
+                        el for el in ax
+                        if el.enabled and el.role == "button" and "search" in (el.name or "").lower() and "voice" not in (el.name or "").lower()
+                    ),
+                    None,
+                )
+                if search_btn is not None:
+                    drv.execute(
+                        parse_command({"verb": "el_press", "args": {"index": search_btn.index}}),
+                        mode=ExecutionMode.BACKGROUND,
+                        target_el=search_btn,
+                        ax_table=ax,
+                    )
+                    get_action_journal().add(f"searched {query} in {target_win.title[:40]}")
+                    return {"ok": True, "reused": True, "via": "uia-search", "window": target_win.title}
+                if get_mode_manager().mode == ExecutionMode.DRIVE:
+                    drv.execute(parse_command({"verb": "press", "args": {"keys": ["enter"]}}), mode=ExecutionMode.DRIVE)
+                    get_action_journal().add(f"searched {query} in {target_win.title[:40]}")
+                    return {"ok": True, "reused": True, "via": "uia-type+enter", "window": target_win.title}
+        if get_mode_manager().mode == ExecutionMode.DRIVE and is_yt:
+            import urllib.parse
+
+            search_url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(query)
+            drv.execute(parse_command({"verb": "press", "args": {"keys": ["ctrl", "l"]}}), mode=ExecutionMode.DRIVE)
+            drv.execute(parse_command({"verb": "type", "args": {"text": search_url}}), mode=ExecutionMode.DRIVE)
+            drv.execute(parse_command({"verb": "press", "args": {"keys": ["enter"]}}), mode=ExecutionMode.DRIVE)
+            get_action_journal().add(f"searched {query} in YouTube")
+            return {"ok": True, "reused": True, "via": "ctrl+l", "window": target_win.title}
+    except Exception:
+        pass
+    return None
+
+
 def _parse_quick_open_app(text: str) -> str | None:
     """Match simple EN/BN app launch clause (`'open notepad'`, `'নোটপ্যাড খোলো'`) for known apps only."""
     from jini.desktop.window_control import APP_ALIASES, APP_EXES, canonical_app_name
@@ -395,6 +689,9 @@ def try_instant_desktop_text(text: str, *, speak=None, listen_once=None) -> str 
 
     badges = get_numbered_badges()
     num_cmd = parse_number_command(head, active=badges.active)
+    select_target = _parse_select_target_intent(head) if num_cmd is None else None
+    in_win_search = _parse_in_window_search_query(head)
+    quick_url = _parse_quick_open_url(head)
     quick_app = _parse_quick_open_app(head) if chained_rest else None
     win_cmd = parse_window_command(head)
     is_instant = (
@@ -402,7 +699,15 @@ def try_instant_desktop_text(text: str, *, speak=None, listen_once=None) -> str 
         or parse_shell_app_intent(head) is not None
         or is_browser_chord_candidate(head)
     )
-    if quick_app is None and win_cmd is None and num_cmd is None and not is_instant:
+    if (
+        select_target is None
+        and in_win_search is None
+        and quick_url is None
+        and quick_app is None
+        and win_cmd is None
+        and num_cmd is None
+        and not is_instant
+    ):
         return None
 
     ks = get_kill_switch()
@@ -419,10 +724,60 @@ def try_instant_desktop_text(text: str, *, speak=None, listen_once=None) -> str 
             enqueue_follow_up(chained_rest)
         return msg
 
+    if select_target is not None and not is_instant:
+        sel_reply = _try_instant_select_target(select_target, drv, speak=speak, listen_once=listen_once)
+        if sel_reply is not None:
+            return _finish_ok(sel_reply)
+        if in_win_search is None and quick_url is None and quick_app is None and win_cmd is None and num_cmd is None:
+            return None
+
+    if in_win_search is not None:
+        s_out = _try_in_window_search(in_win_search, drv)
+        if s_out is not None and s_out.get("ok"):
+            return _finish_ok(f"হুকুম তামিল করেছি আকা—খোলা উইন্ডোতেই '{in_win_search}' সার্চ করে দিলাম!")
+        if quick_url is None and quick_app is None and win_cmd is None and num_cmd is None and not is_instant:
+            return None
+
+    if quick_url is not None:
+        u_out = _open_url_instant(quick_url, drv)
+        if u_out.get("ok"):
+            if u_out.get("reused"):
+                return _finish_ok("হুকুম তামিল করেছি আকা—খোলা উইন্ডোটিই সামনে নিয়ে এসেছি!")
+            if u_out.get("launched_app"):
+                return _finish_ok(f"হুকুম তামিল করেছি আকা—ইনস্টল করা {u_out['launched_app']} অ্যাপটি খুলে দিয়েছি!")
+            return _finish_ok("হুকুম তামিল করেছি আকা—ব্রাউজারে খুলে দিয়েছি!")
+        return f"আকা, লিংকটি খোলা যায়নি: {u_out.get('error', '')}"
+
     if num_cmd is not None:
         mm = get_mode_manager()
         gate = get_safety_gate()
         reg = get_confirm_registry()
+        # When numbered badges are NOT active and user says e.g. 'click 2' (no 'number' word),
+        # try matching a real UIA button ('Two' / '2') first before returning 'no active badge'.
+        if (
+            isinstance(num_cmd, int)
+            and num_cmd > 0
+            and not badges.active
+            and is_instant
+            and "number" not in head.lower()
+            and "নম্বর" not in head
+            and "নাম্বার" not in head
+        ):
+            res_btn = execute_instant_command(
+                head,
+                driver=drv,
+                safety_gate=gate,
+                mode=mm.mode,
+                exclude_hwnds=_hud_exclude_hwnds(),
+                skip_drive_verbs_in_background=True,
+            )
+            if res_btn is not None:
+                if res_btn.ok:
+                    return _finish_ok("হুকুম তামিল করেছি আকা!")
+                if res_btn.error_code == "gate_denied":
+                    return f"আকা, নিরাপত্তার কারণে এটি ব্লক করা হয়েছে: {res_btn.message}"
+                if res_btn.error_code == "requires_confirm":
+                    return f"আকা, এটি চালানোর আগে নিশ্চিত করতে হবে: {res_btn.message}"
 
         def _confirm_badge(el, reason: str, tier: int) -> bool:
             pending = reg.create(
@@ -677,25 +1032,70 @@ except Exception:
 
 # ================================================================== Built-in Tools
 def tool_play_youtube_video(query: str) -> dict:
-    """Play a video or song on YouTube, reusing an open YouTube browser tab when in Drive mode."""
+    """Play or search a video/song on YouTube, reusing any open YouTube PWA/tab first (no extra tab!)."""
     import urllib.parse
 
     search_url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(query)
     try:
         from jini.desktop.commands import parse_command
-        from jini.desktop.window_control import find_site_window, restore_and_focus_window
+        from jini.desktop.elements import TEXT_ROLES
+        from jini.desktop.window_control import find_site_window
         from jini.safety.modes import ExecutionMode
 
-        mm = get_mode_manager()
-        if mm.mode == ExecutionMode.DRIVE:
-            drv = get_desktop_driver()
-            drv.start()
-            yt_win = find_site_window(drv.list_windows(), search_url)
-            if yt_win is not None and drv.focus_window(yt_win.title):
+        drv = get_desktop_driver()
+        drv.start()
+        yt_win = find_site_window(drv.list_windows(), search_url)
+        if yt_win is not None and drv.focus_window(yt_win.title):
+            # 1. Background-safe UIA in-place Search box (works WITHOUT Drive mode!)
+            try:
+                ax = drv.read_ax_tree()
+                search_el = next(
+                    (
+                        el for el in ax
+                        if el.enabled
+                        and not el.is_password
+                        and el.role in (TEXT_ROLES | {"searchfield", "combobox", "edit"})
+                        and "search" in (el.name or "").lower()
+                        and "address" not in (el.name or "").lower()
+                    ),
+                    None,
+                )
+                search_btn = next(
+                    (
+                        el for el in ax
+                        if el.enabled
+                        and el.role == "button"
+                        and "search" in (el.name or "").lower()
+                        and "voice" not in (el.name or "").lower()
+                    ),
+                    None,
+                )
+                if search_el is not None and search_btn is not None:
+                    r_t = drv.execute(
+                        parse_command({"verb": "el_type", "args": {"index": search_el.index, "text": query}}),
+                        mode=ExecutionMode.BACKGROUND,
+                        target_el=search_el,
+                        ax_table=ax,
+                    )
+                    if r_t.ok:
+                        r_p = drv.execute(
+                            parse_command({"verb": "el_press", "args": {"index": search_btn.index}}),
+                            mode=ExecutionMode.BACKGROUND,
+                            target_el=search_btn,
+                            ax_table=ax,
+                        )
+                        if r_p.ok:
+                            get_action_journal().add(f"searched {query} in YouTube")
+                            return {"done": True, "played": query, "reused_tab": True, "via": "uia-search"}
+            except Exception:
+                pass
+            # 2. Drive mode address-bar navigation inside the same YouTube tab/PWA
+            if get_mode_manager().mode == ExecutionMode.DRIVE:
                 drv.execute(parse_command({"verb": "press", "args": {"keys": ["ctrl", "l"]}}), mode=ExecutionMode.DRIVE)
                 drv.execute(parse_command({"verb": "type", "args": {"text": search_url}}), mode=ExecutionMode.DRIVE)
                 drv.execute(parse_command({"verb": "press", "args": {"keys": ["enter"]}}), mode=ExecutionMode.DRIVE)
-                return {"done": True, "played": query, "reused_tab": True}
+                get_action_journal().add(f"searched {query} in YouTube")
+                return {"done": True, "played": query, "reused_tab": True, "via": "ctrl+l"}
     except Exception:
         pass
     try:
@@ -704,6 +1104,7 @@ def tool_play_youtube_video(query: str) -> dict:
     except Exception:
         import webbrowser
         webbrowser.open(search_url)
+    get_action_journal().add(f"opened youtube {query}")
     return {"done": True, "played": query, "reused_tab": False}
 
 
@@ -768,6 +1169,25 @@ def tool_control_applications(app_name: str, action: str = "open") -> dict:
             }
     except Exception:
         drv = None
+
+    # Prefer Windows Store / MSIX / Chrome-Brave-Edge PWA registered under Start Menu (shell:AppsFolder)
+    try:
+        from jini.desktop.start_apps import launch_installed_app
+
+        launched_app = launch_installed_app(name)
+        if launched_app is not None:
+            get_action_journal().add(f"opened app {launched_app.name}")
+            return {
+                "done": True,
+                "app": name,
+                "action": "open",
+                "reused": False,
+                "launched_via": "appsfolder",
+                "is_pwa": launched_app.is_pwa,
+                "display_name": launched_app.name,
+            }
+    except Exception:
+        pass
 
     if os.name == "nt" and name in ("notepad", "paint", "calculator", "explorer"):
         subprocess.run(["cmd", "/c", "start", "", name], shell=False)
@@ -1027,28 +1447,67 @@ def _default_desktop_planner(ctx: dict) -> dict:
     from jini.computer_use.grounder import encode_grounding_jpeg
 
     frame = ctx["frame"]
-    plan_jpeg, _w, _h = encode_grounding_jpeg(frame, max_edge=1280, quality=65)
+    plan_jpeg, _w, _h = encode_grounding_jpeg(frame, max_edge=1280, quality=60)
     img_bytes = plan_jpeg or frame.jpeg_bytes
-    ax_text = ctx["ax_table"].format_for_prompt(max_items=80)
+    ax_text = ctx["ax_table"].format_for_prompt(max_items=60)
     journal_text = str(ctx.get("journal") or "").strip()
     journal_block = f"{journal_text}\n" if journal_text else ""
+    open_wins_text = str(ctx.get("open_windows") or "").strip()
+    if not open_wins_text:
+        try:
+            from jini.desktop.window_control import format_open_windows_for_prompt
+
+            drv_ref = _desktop_driver
+            if drv_ref is not None:
+                open_wins_text = format_open_windows_for_prompt(drv_ref.list_windows(), max_items=10)
+        except Exception:
+            open_wins_text = ""
+    wins_block = f"{open_wins_text}\n" if open_wins_text else ""
+    frame_note = "" if ctx.get("frame_changed", True) else "(Screen unchanged since last step.)\n"
     prompt = (
         f"Goal: {ctx['goal']}\nMode: {ctx['mode']}\nActive Window: {frame.active_window_title}\n"
-        f"{journal_block}{ctx['app_notes']}\nInteractive Controls:\n{ax_text}\n"
-        "Output concise single-line desktop commands:\n"
-        "- Use #N for listed controls (`el_press #1`, `el_type #1 \"text\"`, `el_focus #1`, `scroll #1 -3`).\n"
-        "- If an app is not open yet, use Start menu/taskbar (`press win`, `wait 400`, `type \"<app>\"`, `press enter`).\n"
-        "- If a button is not listed in Interactive Controls, emit normalized [0..1] coords or label "
-        "(`click 0.5 0.5`, `double 0.25 0.40`, `click \"target\"`).\n"
-        "- End with `done \"summary\"` once the goal is completed."
+        f"{frame_note}{wins_block}{journal_block}{ctx['app_notes']}\nControls:\n{ax_text}\n"
+        "Emit up to 5 concise single-line commands, one per line, ending with `done \"summary\"`:\n"
+        "- #N controls: `el_press #1`, `el_type #1 \"text\"`, `el_focus #1`, `scroll #1 -3`.\n"
+        "- URLs/apps: `open \"https://...\"`, `open \"notepad\"`, `press win`, `wait 400`, `type \"<app>\"`, `press enter`.\n"
+        "- Unlisted targets (normalized [0..1] coords): `click 0.5 0.5`, `double 0.25 0.40`, `click \"label\"`."
     )
-    raw_m = str(CONFIG.get("model", "gemini-3.5-flash") or "gemini-3.5-flash")
-    vmodel = raw_m if raw_m.startswith("gemini-") else "gemini-3.5-flash"
-    resp = genai_client().models.generate_content(
+    raw_m = str(CONFIG.get("model", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite")
+    vmodel = raw_m if raw_m.startswith("gemini-") else "gemini-3.5-flash-lite"
+    client = genai_client()
+    img_part = gtypes.Part.from_bytes(data=img_bytes, mime_type="image/jpeg")
+
+    if hasattr(client.models, "generate_content_stream"):
+        def _stream_lines():
+            buf = ""
+            emitted = 0
+            for chunk in client.models.generate_content_stream(
+                model=vmodel,
+                contents=[img_part, prompt],
+            ):
+                piece = getattr(chunk, "text", None) or ""
+                if not piece:
+                    continue
+                buf += piece
+                while "\n" in buf and emitted < 5:
+                    line, buf = buf.split("\n", 1)
+                    clean = line.strip()
+                    if clean and not clean.startswith("```"):
+                        emitted += 1
+                        yield clean
+                if emitted >= 5:
+                    break
+            tail = buf.strip()
+            if tail and emitted < 5 and not tail.startswith("```"):
+                yield tail
+
+        return {"commands": _stream_lines(), "done": False}
+
+    resp = client.models.generate_content(
         model=vmodel,
-        contents=[gtypes.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"), prompt],
+        contents=[img_part, prompt],
     )
-    lines = [ln.strip() for ln in (resp.text or "").splitlines() if ln.strip()]
+    lines = [ln.strip() for ln in (resp.text or "").splitlines() if ln.strip() and not ln.strip().startswith("```")]
     return {"commands": lines[:5], "done": any(ln.lower().startswith("done") for ln in lines)}
 
 
@@ -1501,6 +1960,89 @@ def tool_attach_browser_file(file_name: str = "") -> dict:
         return {"done": False, "why": str(exc)}
 
 
+def tool_check_today_classroom() -> dict:
+    """Hybrid Classroom check: routine + API (if OAuth connected) or zero-setup logged-in Chrome fallback."""
+    parts_bn: list[str] = []
+    out: dict = {"done": True, "routine": None, "api_connected": False, "browser_fallback": False}
+
+    # 1. Fast local routine + Messenger changes (<10 ms)
+    try:
+        if tool_get_today_class_schedule is not None:
+            sched = tool_get_today_class_schedule("today")
+            out["routine"] = sched
+            classes = sched.get("classes") or []
+            if classes:
+                names = ", ".join(str(c.get("course") or c.get("subject") or "") for c in classes[:4] if isinstance(c, dict))
+                parts_bn.append(f"আজকে {len(classes)}টি ক্লাস আছে ({names})")
+            else:
+                parts_bn.append("আজকের রুটিনে কোনো নির্ধারিত ক্লাস নেই")
+    except Exception:
+        pass
+
+    # 2. Fast silent API path when Google Classroom OAuth is connected
+    try:
+        if tool_check_classroom_deadlines is not None:
+            dl = tool_check_classroom_deadlines(days_ahead=0)
+            if dl.get("configured", True) and dl.get("done"):
+                out["api_connected"] = True
+                out["deadlines"] = dl.get("deadlines", [])
+                count = int(dl.get("count") or 0)
+                parts_bn.append(f"আজকে জমা দেওয়ার মতো {count}টি অ্যাসাইনমেন্ট আছে")
+                if tool_get_classroom_announcements is not None:
+                    ann = tool_get_classroom_announcements(limit=3)
+                    out["announcements"] = ann.get("announcements", [])
+                    if out["announcements"]:
+                        parts_bn.append(f"সাম্প্রতিক {len(out['announcements'])}টি নোটিশ পাওয়া গেছে")
+                out["summary_bn"] = "আকা, " + "। ".join(parts_bn) + "।"
+                return out
+    except Exception:
+        pass
+
+    # 3. Zero-setup logged-in Chrome fallback (opens classroom.google.com in Background mode!)
+    out["browser_fallback"] = True
+    drv = None
+    try:
+        drv = get_desktop_driver()
+        drv.start()
+    except Exception:
+        drv = None
+    open_res = _open_app_or_site("google classroom", "https://classroom.google.com", drv)
+    out["opened"] = bool(open_res.get("ok"))
+
+    visible_note = ""
+    if drv is not None and open_res.get("ok"):
+        try:
+            time.sleep(0.4 if open_res.get("reused") else 1.2)
+            ax = drv.read_ax_tree()
+            labels = [el.name.strip() for el in ax if el.name and el.name.strip()][:20]
+            joined = " ".join(labels).lower()
+            if "sign in" in joined and "accounts.google" in joined:
+                visible_note = "ক্লাসরুম খুলে দিয়েছি—দয়া করে একবার ক্রোমে সাইন ইন করে নিন"
+            elif genai is not None and os.environ.get("GEMINI_API_KEY"):
+                frame = drv.capture_snapshot(exclude_hwnds=_hud_exclude_hwnds())
+                from jini.computer_use.grounder import encode_grounding_jpeg
+
+                jpg, _w, _h = encode_grounding_jpeg(frame, max_edge=1280, quality=60)
+                if jpg:
+                    resp = genai_client().models.generate_content(
+                        model=str(CONFIG.get("model", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite"),
+                        contents=[
+                            gtypes.Part.from_bytes(data=jpg, mime_type="image/jpeg"),
+                            "Summarize any visible Google Classroom assignments due today, notices, or class updates in 1-2 short natural Bengali sentences. If a Google sign-in screen is shown, just say to sign in.",
+                        ],
+                    )
+                    visible_note = str(getattr(resp, "text", "") or "").strip()
+        except Exception:
+            pass
+
+    if visible_note:
+        parts_bn.append(visible_note)
+    elif open_res.get("ok"):
+        parts_bn.append("গুগল ক্লাসরুম ব্রাউজারে খুলে দিয়েছি—দেখতে চাইলে বলুন 'স্ক্রিনে কী আছে'")
+    out["summary_bn"] = "আকা, " + "। ".join(parts_bn) + "।"
+    return out
+
+
 def tool_manage_app_note(app_name: str, action: str = "list", note: str = "", index: int = 0) -> dict:
     """List, add, or remove per-app contextual notes (strictly isolated from SafetyGate)."""
     from jini.computer_use.app_notes import AppNotesError, AppNotesManager
@@ -1609,12 +2151,14 @@ try:
         tool_get_live_news,
         tool_get_weather,
         tool_lookup_wikipedia,
+        tool_search_products,
         tool_search_web,
     )
 except Exception:
     tool_get_weather = None
     tool_get_live_news = None
     tool_search_web = None
+    tool_search_products = None
     tool_lookup_wikipedia = None
 
 try:
@@ -1713,7 +2257,7 @@ if tool_generate_lab_report:
 if tool_set_voice_reminder:
     TOOL_FUNCTIONS.extend([tool_set_voice_reminder, tool_get_active_reminders, tool_check_upcoming_departure_alerts])
 if tool_get_weather:
-    TOOL_FUNCTIONS.extend([tool_get_weather, tool_get_live_news, tool_search_web, tool_lookup_wikipedia])
+    TOOL_FUNCTIONS.extend([tool_get_weather, tool_get_live_news, tool_search_web, tool_search_products, tool_lookup_wikipedia])
 if tool_get_model_status:
     TOOL_FUNCTIONS.append(tool_get_model_status)
 if tool_run_system_self_diagnostic:
@@ -1729,6 +2273,7 @@ TOOL_FUNCTIONS.extend([
     tool_manage_app_note,
     tool_save_screenshot,
     tool_attach_browser_file,
+    tool_check_today_classroom,
 ])
 
 _external_mcp_clients = []
@@ -2470,6 +3015,12 @@ def main():
     try:
         if _desktop_driver is not None:
             _desktop_driver.stop()
+    except Exception:
+        pass
+    try:
+        from jini.computer_use.ocr import shutdown_ocr_worker
+
+        shutdown_ocr_worker()
     except Exception:
         pass
     try:

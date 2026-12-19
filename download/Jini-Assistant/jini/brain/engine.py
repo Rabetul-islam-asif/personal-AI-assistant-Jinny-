@@ -13,6 +13,12 @@ except Exception:
     gtypes = None
 
 from jini.brain.client import disable_afc, genai_client
+from jini.brain.router import (
+    ACTION_SYSTEM_PROMPT,
+    direct_tool_reply,
+    parse_direct_fast_route,
+    select_tools_for_query,
+)
 from jini.safety.gate import is_affirmative_text
 from jini.core.config import CONFIG, YES_WORDS, L
 from jini.core.logging_setup import log
@@ -364,6 +370,33 @@ class Brain:
             self._remember(text, instant_reply)
             return instant_reply
 
+        # Fast-path Tier-0 direct route (bypasses 41-tool Brain LLM for Classroom, product search, direct GUI goals)
+        fast_route = parse_direct_fast_route(text)
+        if fast_route is not None:
+            tools_map = self._tools or self._resolve("TOOLS", {})
+            kind = fast_route.get("kind")
+            if kind == "classroom_today" and "tool_check_today_classroom" in tools_map:
+                res_fr = tools_map["tool_check_today_classroom"]()
+                fr_reply = direct_tool_reply(res_fr) or str(res_fr.get("summary") or "ক্লাসরুম চেক করেছি আকা!")
+                self._remember(text, fr_reply)
+                return fr_reply
+            if kind == "product_search" and "tool_search_products" in tools_map:
+                res_fr = tools_map["tool_search_products"](
+                    query=fast_route["query"],
+                    budget_bdt=int(fast_route.get("budget_bdt") or 0),
+                    store=str(fast_route.get("store") or ""),
+                    open_top=bool(fast_route.get("open_top")),
+                )
+                fr_reply = direct_tool_reply(res_fr) or f"আকা, '{fast_route['query']}' খুঁজেছি।"
+                self._remember(text, fr_reply)
+                return fr_reply
+            if kind == "gui_goal" and "tool_computer_use" in tools_map:
+                call_obj = type("_FastGuiCall", (), {"name": "tool_computer_use", "args": {"goal": fast_route["goal"]}})()
+                res_fr = self._run_tool(call_obj, speak, listen_once)
+                fr_reply = direct_tool_reply(res_fr) or str(res_fr.get("summary") or res_fr.get("why") or "হুকুম তামিল করেছি আকা!")
+                self._remember(text, fr_reply)
+                return fr_reply
+
         raw_model = str(CONFIG.get("model", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite").strip()
         raw_temp = CONFIG.get("temperature", 0.7)
         try:
@@ -386,10 +419,18 @@ class Brain:
             and bool(os.environ.get("GEMINI_API_KEY"))
         )
 
-        # Primary fast-path: Classify intent and evaluate tool requirements before routing
+        # Primary fast-path: Classify intent and scope 41 tools down to 0-8 relevant tools/turn
         task = c_task(text) if c_task else None
         vision_type = getattr(t_type, "VISION", "vision") if t_type else "vision"
-        needs_tools = any(hint in text.lower() for hint in _TOOL_ACTION_HINTS)
+        scoped_tools, scoped_needs_tools = select_tools_for_query(text, tool_funcs, max_tools=8)
+        needs_tools = scoped_needs_tools or any(hint in text.lower() for hint in _TOOL_ACTION_HINTS)
+        active_sys_prompt = (ACTION_SYSTEM_PROMPT if scoped_needs_tools and sys_prompt.startswith(CHAT_PERSONA_PROMPT) else sys_prompt)
+        if scoped_needs_tools and active_sys_prompt is ACTION_SYSTEM_PROMPT:
+            # Keep style override, memory facts, and app notes if already appended below CHAT_PERSONA_PROMPT
+            if "\n" in sys_prompt[len(SYSTEM_PROMPT):]:
+                active_sys_prompt = ACTION_SYSTEM_PROMPT + sys_prompt[len(SYSTEM_PROMPT):]
+            else:
+                active_sys_prompt = ACTION_SYSTEM_PROMPT
 
         # Phase 4 BYOM Provider-Agnostic Tool + Streaming Path:
         # Runs whenever user explicitly chose a non-default vendor:model spec supported by jini.providers
@@ -440,12 +481,12 @@ class Brain:
 
                     byom_msgs = list(history_list)
                     byom_msgs.append({"role": "user", "content": text})
-                    active_tools = list(tool_funcs) if needs_tools else []
+                    active_tools = list(scoped_tools) if needs_tools else []
                     for _step in range(5):
                         rep = mm.generate_with_provider(
                             raw_model,
                             "",
-                            system_instruction=sys_prompt if active_tools else chat_prompt,
+                            system_instruction=active_sys_prompt if active_tools else chat_prompt,
                             history=byom_msgs,
                             tools=active_tools,
                             temperature=temp,
@@ -517,8 +558,8 @@ class Brain:
                         calls = []
                         response_parts = []
                         gen_cfg = gtypes.GenerateContentConfig(
-                            system_instruction=sys_prompt,
-                            tools=tool_funcs,
+                            system_instruction=active_sys_prompt if scoped_tools else chat_prompt,
+                            tools=scoped_tools or None,
                             temperature=temp,
                             automatic_function_calling=disable_afc(),
                         )
@@ -560,6 +601,11 @@ class Brain:
                         for c in calls:
                             result = self._run_tool(c, speak, listen_once)
                             log(f"tool {c.name} -> {str(result)[:110]}")
+                            if len(calls) == 1:
+                                fast_direct = direct_tool_reply(result)
+                                if fast_direct:
+                                    self._remember(text, fast_direct)
+                                    return fast_direct
                             contents.append(
                                 gtypes.Content(
                                     role="user",
@@ -571,8 +617,8 @@ class Brain:
                         model=primary_model,
                         contents=contents,
                         config=gtypes.GenerateContentConfig(
-                            system_instruction=sys_prompt,
-                            tools=tool_funcs,
+                            system_instruction=active_sys_prompt if scoped_tools else chat_prompt,
+                            tools=scoped_tools or None,
                             temperature=temp,
                             automatic_function_calling=disable_afc()))
                 except Exception as primary_err:
@@ -586,8 +632,8 @@ class Brain:
                         model=fallback_model,
                         contents=contents,
                         config=gtypes.GenerateContentConfig(
-                            system_instruction=sys_prompt,
-                            tools=tool_funcs,
+                            system_instruction=active_sys_prompt if scoped_tools else chat_prompt,
+                            tools=scoped_tools or None,
                             temperature=temp,
                             automatic_function_calling=disable_afc()))
             except Exception as e:
@@ -627,6 +673,11 @@ class Brain:
             for c in calls:
                 result = self._run_tool(c, speak, listen_once)
                 log(f"tool {c.name} -> {str(result)[:110]}")
+                if len(calls) == 1:
+                    fast_direct = direct_tool_reply(result)
+                    if fast_direct:
+                        self._remember(text, fast_direct)
+                        return fast_direct
                 contents.append(gtypes.Content(role="user", parts=[
                     gtypes.Part(function_response=gtypes.FunctionResponse(
                         name=c.name, response=result))]))
@@ -687,21 +738,6 @@ class Brain:
                 self._on_state("working", "")
             except Exception:
                 pass
-
-        if CONFIG.get("app_notes_enabled", True) and AppNotesManager is not None:
-            try:
-                drv_fn = self._resolve("get_desktop_driver", None)
-                active_title = ""
-                if callable(drv_fn):
-                    win = drv_fn().active_window()
-                    active_title = win.title if win else ""
-                if active_title:
-                    notes_mgr = AppNotesManager()
-                    notes_block = notes_mgr.format_for_context(active_app=active_title)
-                    if notes_block:
-                        sys_prompt = sys_prompt + "\n" + notes_block
-            except Exception:
-                pass
         try:
             res = fn(**args)
             if isinstance(res, dict) and res.get("requires_drive_consent"):
@@ -724,21 +760,6 @@ class Brain:
                 mem = get_memory_store()
                 mem.record_turn(user_text, model_text)
                 mem.extract_facts_async(user_text, model_text)
-            except Exception:
-                pass
-
-        if CONFIG.get("app_notes_enabled", True) and AppNotesManager is not None:
-            try:
-                drv_fn = self._resolve("get_desktop_driver", None)
-                active_title = ""
-                if callable(drv_fn):
-                    win = drv_fn().active_window()
-                    active_title = win.title if win else ""
-                if active_title:
-                    notes_mgr = AppNotesManager()
-                    notes_block = notes_mgr.format_for_context(active_app=active_title)
-                    if notes_block:
-                        sys_prompt = sys_prompt + "\n" + notes_block
             except Exception:
                 pass
 

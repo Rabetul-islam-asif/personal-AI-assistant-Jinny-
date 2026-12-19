@@ -49,7 +49,7 @@ APP_EXES: Dict[str, Tuple[str, ...]] = {
     "spotify": ("spotify.exe",),
     "discord": ("discord.exe",),
     "telegram": ("telegram.exe",),
-    "whatsapp": ("whatsapp.exe",),
+    "whatsapp": ("whatsapp.root.exe", "whatsapp.exe"),
     "teams": ("ms-teams.exe", "teams.exe"),
     "settings": ("systemsettings.exe",),
     "camera": ("windowscamera.exe",),
@@ -82,6 +82,12 @@ APP_ALIASES: Dict[str, str] = {
     "ফায়ারফক্স": "firefox",
     "ফায়ারফক্স": "firefox",
     "স্পটিফাই": "spotify",
+    "হোয়াটসঅ্যাপ": "whatsapp",
+    "হোয়াটসঅ্যাপ": "whatsapp",
+    "ইউটিউব": "youtube",
+    "ক্লাসরুম": "google classroom",
+    "গুগল ক্লাসরুম": "google classroom",
+    "classroom": "google classroom",
 }
 
 _UWP_HOSTS = frozenset({"applicationframehost.exe", "explorer.exe"})
@@ -94,10 +100,31 @@ _UWP_TITLE_PATTERNS: Dict[str, re.Pattern[str]] = {
 }
 _BROWSER_EXES = frozenset({"chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "vivaldi.exe", "opera.exe"})
 _SITE_TAB_ENDINGS: Dict[str, re.Pattern[str]] = {
-    "www.youtube.com": re.compile(r"(?:^|\s[-–—]\s)youtube$", re.IGNORECASE),
-    "youtube.com": re.compile(r"(?:^|\s[-–—]\s)youtube$", re.IGNORECASE),
+    "www.youtube.com": re.compile(r"(?:^|\s[-–—]\s)youtube$|^youtube$", re.IGNORECASE),
+    "youtube.com": re.compile(r"(?:^|\s[-–—]\s)youtube$|^youtube$", re.IGNORECASE),
     "www.google.com": re.compile(r"(?:^|\s[-–—]\s)google search$|^google$", re.IGNORECASE),
     "google.com": re.compile(r"(?:^|\s[-–—]\s)google search$|^google$", re.IGNORECASE),
+    "classroom.google.com": re.compile(r"(?:google\s+)?classroom|^home$|^to-?do$", re.IGNORECASE),
+    "mail.google.com": re.compile(r"gmail|inbox", re.IGNORECASE),
+    "www.daraz.com.bd": re.compile(r"daraz", re.IGNORECASE),
+    "daraz.com.bd": re.compile(r"daraz", re.IGNORECASE),
+    "www.startech.com.bd": re.compile(r"star\s*tech", re.IGNORECASE),
+    "startech.com.bd": re.compile(r"star\s*tech", re.IGNORECASE),
+    "www.ryans.com": re.compile(r"ryans", re.IGNORECASE),
+    "ryans.com": re.compile(r"ryans", re.IGNORECASE),
+    "www.pickaboo.com": re.compile(r"pickaboo", re.IGNORECASE),
+    "pickaboo.com": re.compile(r"pickaboo", re.IGNORECASE),
+    "www.amazon.com": re.compile(r"amazon", re.IGNORECASE),
+    "amazon.com": re.compile(r"amazon", re.IGNORECASE),
+    "www.facebook.com": re.compile(r"facebook", re.IGNORECASE),
+    "facebook.com": re.compile(r"facebook", re.IGNORECASE),
+    "www.instagram.com": re.compile(r"instagram", re.IGNORECASE),
+    "instagram.com": re.compile(r"instagram", re.IGNORECASE),
+    "www.linkedin.com": re.compile(r"linkedin", re.IGNORECASE),
+    "linkedin.com": re.compile(r"linkedin", re.IGNORECASE),
+    "www.reddit.com": re.compile(r"reddit", re.IGNORECASE),
+    "x.com": re.compile(r"(?:^|\s[-–—]\s)(?:x|twitter)$| / x$", re.IGNORECASE),
+    "www.messenger.com": re.compile(r"messenger", re.IGNORECASE),
 }
 _BROWSER_SUFFIX_RE = re.compile(
     r"\s[-–—]\s(?:google chrome|microsoft\s*edge|brave|mozilla firefox|opera|vivaldi)$",
@@ -163,7 +190,7 @@ def find_app_window(windows: Sequence[WindowInfo], app_name: str) -> Optional[Wi
 
 
 def find_site_window(windows: Sequence[WindowInfo], url: str) -> Optional[WindowInfo]:
-    """Find an already-open browser window whose active tab matches `url`'s site (YouTube/Google)."""
+    """Find an already-open browser tab or standalone PWA window matching `url`'s site."""
     try:
         host = (urlparse(str(url or "")).hostname or "").lower()
     except Exception:
@@ -178,6 +205,26 @@ def find_site_window(windows: Sequence[WindowInfo], url: str) -> Optional[Window
         if ending.search(tab):
             return win
     return None
+
+
+def is_browser_window(win: Optional[WindowInfo]) -> bool:
+    return win is not None and _win_proc(win) in _BROWSER_EXES
+
+
+def format_open_windows_for_prompt(windows: Sequence[WindowInfo], max_items: int = 10) -> str:
+    """Compact front-first open-windows context block (untrusted labels)."""
+    lines: list[str] = []
+    for win in list(windows or ()):
+        title = " ".join(str(win.title or "").split())[:90]
+        if not title:
+            continue
+        proc = _win_proc(win) or "app"
+        lines.append(f"{len(lines) + 1}. {proc}: {title}")
+        if len(lines) >= max_items:
+            break
+    if not lines:
+        return ""
+    return "Open windows (front first, untrusted labels):\n" + "\n".join(lines)
 
 
 def verify_app_opened(

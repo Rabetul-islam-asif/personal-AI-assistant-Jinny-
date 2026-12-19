@@ -8,17 +8,17 @@ use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, RE
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    QueryFullProcessImageNameW, WaitForSingleObject,
+    AttachThreadInput, GetCurrentThreadId, GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
     SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, FindWindowExW, GUITHREADINFO, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
-    GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    BringWindowToTop, EnumChildWindows, EnumWindows, FindWindowExW, GUITHREADINFO, GWL_EXSTYLE, GetClassNameW,
+    GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -383,6 +383,31 @@ pub fn find_target(name: &str) -> Result<TargetBinding, String> {
     Err("no_target_app".to_string())
 }
 
+pub fn is_foreground_match(
+    fg_hwnd: isize,
+    fg_pid: u32,
+    fg_root: isize,
+    target_hwnd: isize,
+    target_pid: u32,
+) -> bool {
+    if fg_hwnd == 0 {
+        return false;
+    }
+    if fg_hwnd == target_hwnd || (fg_root != 0 && fg_root == target_hwnd) {
+        return true;
+    }
+    target_pid != 0 && fg_pid == target_pid
+}
+
+fn foreground_matches(target_hwnd: isize, target_pid: u32) -> bool {
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.0.is_null() {
+        return false;
+    }
+    let (fg_pid, fg_root) = owner_of(fg);
+    is_foreground_match(fg.0 as isize, fg_pid, fg_root, target_hwnd, target_pid)
+}
+
 pub fn focus_window_by_title(query: &str) -> bool {
     let wins = raw_windows();
     for w in &wins {
@@ -397,11 +422,49 @@ pub fn focus_window_by_title(query: &str) -> bool {
                 if IsIconic(h).as_bool() {
                     let _ = ShowWindow(h, SW_RESTORE);
                 }
-                return SetForegroundWindow(h).as_bool();
+                let _ = SetForegroundWindow(h);
+                if foreground_matches(w.hwnd, owner_pid) {
+                    return true;
+                }
+                // Handle Windows foreground-activation lock & UWP ApplicationFrameWindow handoff cleanly.
+                let fg = GetForegroundWindow();
+                let fg_tid = if !fg.0.is_null() {
+                    GetWindowThreadProcessId(fg, None)
+                } else {
+                    0
+                };
+                let cur_tid = GetCurrentThreadId();
+                let attached = fg_tid != 0 && fg_tid != cur_tid && AttachThreadInput(cur_tid, fg_tid, true).as_bool();
+                let _ = BringWindowToTop(h);
+                let _ = SetForegroundWindow(h);
+                if attached {
+                    let _ = AttachThreadInput(cur_tid, fg_tid, false);
+                }
+                for _ in 0..10 {
+                    if foreground_matches(w.hwnd, owner_pid) {
+                        return true;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+                return false;
             }
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_foreground_match;
+
+    #[test]
+    fn foreground_match_handles_direct_root_and_uwp_owner() {
+        assert!(is_foreground_match(100, 10, 100, 100, 10));
+        assert!(is_foreground_match(200, 10, 100, 100, 20));
+        assert!(is_foreground_match(200, 42, 300, 100, 42));
+        assert!(!is_foreground_match(0, 42, 0, 100, 42));
+        assert!(!is_foreground_match(999, 55, 999, 100, 42));
+    }
 }
 
 pub fn focus_control_hwnd(top_hwnd: isize, pick_fn: &dyn Fn(&[isize], isize) -> isize) -> isize {

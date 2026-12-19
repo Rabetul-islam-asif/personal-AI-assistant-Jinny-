@@ -137,6 +137,7 @@ struct CaptureStream {
     session: GraphicsCaptureSession,
     size: SizeInt32,
     last: Option<Bgra>,
+    last_at: Option<Instant>,
 }
 
 impl CaptureStream {
@@ -157,16 +158,24 @@ impl CaptureStream {
             session,
             size,
             last: None,
+            last_at: None,
         })
     }
 
     fn latest(&mut self, d3d: &D3dContext) -> Result<&Bgra, String> {
+        let stale = self
+            .last_at
+            .map(|t| t.elapsed() > Duration::from_millis(150))
+            .unwrap_or(true);
         let deadline = Instant::now()
             + if self.last.is_none() {
                 FIRST_FRAME_TIMEOUT
+            } else if stale {
+                Duration::from_millis(48)
             } else {
                 Duration::ZERO
             };
+        let mut got_new = false;
         loop {
             let mut newest = None;
             while let Ok(f) = self.pool.TryGetNextFrame() {
@@ -191,9 +200,11 @@ impl CaptureStream {
                         self.size = content;
                     }
                     self.last = Some(img?);
+                    self.last_at = Some(Instant::now());
+                    got_new = true;
                 }
             }
-            if self.last.is_some() || Instant::now() >= deadline {
+            if got_new || (self.last.is_some() && !stale) || Instant::now() >= deadline {
                 break;
             }
             std::thread::sleep(Duration::from_millis(8));
@@ -387,8 +398,25 @@ impl WinCapture {
             self.streams.insert(key, CaptureStream::open(d3d, item)?);
         }
         let stream = self.streams.get_mut(&key).unwrap();
-        let img = stream.latest(d3d)?.clone();
-        Ok((img, mon.scale))
+        let was_stale = stream
+            .last_at
+            .map(|t| t.elapsed() > Duration::from_millis(200))
+            .unwrap_or(false);
+        // When WGC has been idle (>200ms), its free-threaded 2-frame ring buffer can still hold
+        // an older queued frame from before a click/tab switch. Drain stale frames and grab live
+        // compositor pixels via GDI instead of returning a buffered frame.
+        if was_stale {
+            while let Ok(f) = stream.pool.TryGetNextFrame() {
+                let _ = f.Close();
+            }
+            if let Ok(fresh) = gdi_grab_rect(mon.rect) {
+                stream.last = Some(fresh.clone());
+                stream.last_at = Some(Instant::now());
+                return Ok((fresh, mon.scale));
+            }
+        }
+        let wgc_img = stream.latest(d3d)?.clone();
+        Ok((wgc_img, mon.scale))
     }
 
     fn capture_window_wgc(&mut self, hwnd_raw: isize) -> Result<Bgra, String> {
